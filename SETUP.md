@@ -1,4 +1,4 @@
-# Installera Matvalet från en Chromebook
+# Installera Bengtssons Matval från en Chromebook
 
 Allt görs i webbläsaren. För det här familjeflödet används gratisplanerna i Supabase, Cloudflare Workers AI och GitHub. Ha källkoden från leveransen tillgänglig. Nycklar och lösenord skrivs endast i respektive leverantörs inställningar.
 
@@ -15,7 +15,7 @@ GitHubs publicerade standardadress för det här repositoryt blir `https://pbeng
 1. Välj **New project** i Supabase, välj **Free** och en EU-region. Skapa ett starkt, unikt databaslösenord och spara det i lösenordshanteraren.
 2. I **SQL Editor → New query**, öppna [SQL-migreringen](supabase/migrations/202612110001_matvalet.sql) i ditt repository, kopiera hela innehållet och kör det som en fråga. Under **Table Editor** ska bland annat `families`, `weeks` och `shopping` visas.
 3. I **Authentication → URL Configuration**, sätt **Site URL** till appens fullständiga adress. Lägg samma adress i **Redirect URLs**.
-4. Den inbyggda e-posttjänsten är begränsad till projektteamets adresser. För familjens två konton kan du använda **Authentication → Users → Add user → Create user**. Skapa ett konto per e-postadress, välj **Auto Confirm User** för de adresser du känner till och använd ett unikt långt lösenord åt varje person. Dela bara den berörda personens lösenord privat. Stäng av öppna registreringar i **Authentication → Sign In / Providers** när kontona är skapade. Inbjudan till familjen görs sedan separat i Matvalet.
+4. Den inbyggda e-posttjänsten är begränsad till projektteamets adresser. För familjens två konton kan du använda **Authentication → Users → Add user → Create user**. Skapa ett konto per e-postadress, välj **Auto Confirm User** för de adresser du känner till och använd ett unikt långt lösenord åt varje person. Dela bara den berörda personens lösenord privat. Stäng av öppna registreringar i **Authentication → Sign In / Providers** när kontona är skapade. Inbjudan till familjen görs sedan separat i Bengtssons Matval.
 5. Om ni redan har en kostnadsfri SMTP-leverantör och vill ha självregistrering kan ni konfigurera den i Supabase, behålla obligatorisk e-postbekräftelse, möjliggöra registrering och sätta `VITE_OPEN_SIGNUP=true`. Vid den rekommenderade privata uppsättningen lämnas den variabeln av eller tom.
 
 Om projektet pausas, öppna Supabase och välj att återställa projektet. För ett konto som tappat åtkomsten kan projektägaren använda Auth-administrationen. [Supabase Dashboard](https://supabase.com/dashboard) · [Supabase e-post och SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
@@ -27,7 +27,7 @@ Om projektet pausas, öppna Supabase och välj att återställa projektet. För 
 3. Under Supabase **Edge Functions → Secrets**, skapa `CLOUDFLARE_ACCOUNT_ID` och `CLOUDFLARE_AI_TOKEN`. Lägg till `MATVALET_ORIGIN` med `https://pbengtsson74.github.io` utan sökväg eller avslutande snedstreck. För Cloudflare Pages använder du domänens origin från din `pages.dev`-adress.
 4. Vid reservdrift kan Cloudflare-hemligheterna lämnas tomma. Funktionen `generate` behövs även då för att publicera filtrerade reservförslag.
 
-Matvalet använder Cloudflare eftersom Gemini kräver betald användning för en API-klient som tillgängliggörs för familjen inom EES. Ingen Gemini-nyckel behövs. [Workers AI REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) · [Geminis villkor](https://ai.google.dev/gemini-api/terms)
+Bengtssons Matval använder Cloudflare eftersom Gemini kräver betald användning för en API-klient som tillgängliggörs för familjen inom EES. Ingen Gemini-nyckel behövs. [Workers AI REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) · [Geminis villkor](https://ai.google.dev/gemini-api/terms)
 
 ## 4. Förbered publiceringen utan terminal
 
@@ -68,4 +68,4 @@ Funktionskonfigurationen använder `verify_jwt=false` för gatewayns äldre sign
 | Inga matförslag | Kontrollera Edge Function, `MATVALET_ORIGIN` och att funktionen ligger i samma projekt. Vid för få reservrecept, kontrollera max tillagningstid och matbegränsningarna. Behåll allergibegränsningarna. |
 | Bara reservrecept | Kontrollera Workers AI-token, kontots gratisgräns och appens AI-inställning. En avvisad receptuppsättning ersätts också av reservrecept. |
 | Ändring syns sent på den andra enheten | Öppna appen på den enheten så att den återupptar uppdateringen. Varje sparad ändring kräver en serverbekräftelse. |
-| Gammal version på telefonen | Stäng samtliga flikar och installerade fönster för Matvalet och öppna appen igen. |
+| Gammal version på telefonen | Stäng samtliga flikar och installerade fönster för Bengtssons Matval och öppna appen igen. |

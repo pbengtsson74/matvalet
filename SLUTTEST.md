@@ -1,4 +1,4 @@
-# Manuellt sluttest för Matvalet v0.1.0
+# Manuellt sluttest för Bengtssons Matval – v1.0.0, etapp 1
 
 Kör efter godkänd driftsättning på två fysiska telefoner med de två befintliga kontona. Använd [publiceringsadressen](https://pbengtsson74.github.io/matvalet/). Bocka av först när du själv har kontrollerat resultatet.
 

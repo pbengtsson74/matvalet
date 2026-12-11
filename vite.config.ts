@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 
 export default defineConfig({
   base: './',
@@ -9,6 +9,7 @@ export default defineConfig({
     name: 'matvalet-offline',
     generateBundle(_, bundle) {
       const staticFiles = ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png']
+      staticFiles.push(...readdirSync('public/food').filter(name=>name.endsWith('.webp')).sort().map(name=>'food/'+name))
       const assets = ['./', './index.html', ...staticFiles.map(name => './' + name), ...Object.keys(bundle).map(name => './' + name)]
       const hash = createHash('sha256')
       for (const file of Object.values(bundle)) hash.update(file.type === 'chunk' ? file.code : file.source)
@@ -19,12 +20,28 @@ export default defineConfig({
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: `
 const cacheName = "matvalet-${version}";
 const assets = ${JSON.stringify(assets)}.map(path => new URL(path, self.registration.scope).href);
-self.addEventListener("install", event => event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets))));
+const fallbackFood = new URL("./food/vegetable.webp", self.registration.scope).href;
+const foodPath = new URL("./food/", self.registration.scope).href;
+const precache = assets.filter(url => !url.startsWith(foodPath) || url === fallbackFood);
+self.addEventListener("install", event => event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(precache.map(url => new Request(url, { cache: "reload" }))))));
 self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("matvalet-") && key !== cacheName).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   if (event.request.mode === "navigate" && event.request.url.startsWith(self.registration.scope)) {
     event.respondWith(fetch(event.request, { signal: AbortSignal.timeout(3500) }).catch(() => caches.open(cacheName).then(cache => cache.match(assets[0]))));
+  } else if (assets.includes(event.request.url) && event.request.url.startsWith(foodPath)) {
+    event.respondWith(caches.open(cacheName).then(async cache => {
+      const known = await cache.match(event.request, { ignoreVary: true });
+      if (known) return known;
+      try {
+        const response = await fetch(event.request);
+        if (response.ok) {
+          await cache.put(event.request, response.clone());
+          return response;
+        }
+      } catch { }
+      return cache.match(fallbackFood);
+    }));
   } else if (assets.includes(event.request.url)) {
     event.respondWith(caches.open(cacheName).then(cache => cache.match(event.request, { ignoreVary: true })).then(response => response || fetch(event.request)));
   }
