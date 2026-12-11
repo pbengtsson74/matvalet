@@ -8,7 +8,7 @@ export default defineConfig({
   plugins: [react(), {
     name: 'matvalet-offline',
     generateBundle(_, bundle) {
-      const staticFiles = ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png']
+      const staticFiles = ['manifest.webmanifest', 'favicon.ico', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'brand-portrait.webp', 'brand-thumb.webp']
       staticFiles.push(...readdirSync('public/food').filter(name=>name.endsWith('.webp')).sort().map(name=>'food/'+name))
       const assets = ['./', './index.html', ...staticFiles.map(name => './' + name), ...Object.keys(bundle).map(name => './' + name)]
       const hash = createHash('sha256')
@@ -22,7 +22,9 @@ const cacheName = "matvalet-${version}";
 const assets = ${JSON.stringify(assets)}.map(path => new URL(path, self.registration.scope).href);
 const fallbackFood = new URL("./food/vegetable.webp", self.registration.scope).href;
 const foodPath = new URL("./food/", self.registration.scope).href;
-const precache = assets.filter(url => !url.startsWith(foodPath) || url === fallbackFood);
+const installIcons = ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png']
+  .map(path => new URL(path, self.registration.scope).href);
+const precache = assets.filter(url => (!url.startsWith(foodPath) && !installIcons.includes(url)) || url === fallbackFood);
 self.addEventListener("install", event => event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(precache.map(url => new Request(url, { cache: "reload" }))))));
 self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("matvalet-") && key !== cacheName).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", event => {

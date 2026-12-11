@@ -19,7 +19,7 @@ const themeModes = ['system','light','dark'] as const
 type Theme = typeof themeModes[number]
 
 function Brand() {
-  return <div className="brand"><img className="brand-icon" src="./icon-192.png" width={42} height={42} alt=""/><span>Bengtssons <strong>Matval</strong></span></div>
+  return <div className="brand"><img className="brand-icon" src="./brand-thumb.webp" width={42} height={42} alt=""/><span>Bengtssons <strong>Matval</strong></span></div>
 }
 function Modal({title,children,close}: {title:string;children:ReactNode;close:()=>void}) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -63,7 +63,7 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
     } catch (error) {setMessage(error instanceof Error?error.message:'Det gick inte att fortsätta.')}
     finally {setBusy(false)}
   }
-  return <div className="auth-page"><div className="auth-identity"><img src="./icon-512.png" width={200} height={200} alt=""/><span>Bengtssons Matval</span><p>God mat. Gemensamma val.</p></div><main className="auth-card">
+  return <div className="auth-page"><div className="auth-identity"><img src="./brand-portrait.webp" width={200} height={200} alt=""/><span>Bengtssons Matval</span><p>God mat. Gemensamma val.</p></div><main className="auth-card">
     <span className="eyebrow"><Utensils size={15}/> Bengtssons Matval</span>
     <h1>{signedIn?'Hitta din familj':register?'Skapa konto':'Välkommen till bords'}</h1>
     <p>{signedIn?'Skapa en familjegrupp eller använd din inbjudan.':'Logga in för att planera veckans middagar tillsammans.'}</p>
