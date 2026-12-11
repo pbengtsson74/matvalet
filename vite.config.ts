@@ -1,12 +1,27 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
-export default defineConfig({
+export default defineConfig(({mode}) => ({
   base: './',
   plugins: [react(), {
     name: 'matvalet-offline',
+    transformIndexHtml(html) {
+      if (mode !== 'preview') return html
+      return html.replace('Bengtssons Matval – veckans middagar', 'Bengtssons Matval – förhandsvisning')
+        .replace('name="apple-mobile-web-app-title" content="Bengtssons Matval"', 'name="apple-mobile-web-app-title" content="Matval Preview"')
+        .replace('</head>', `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'none'; base-uri 'none'; object-src 'none'">\n    </head>`)
+    },
+    writeBundle({dir}) {
+      if (mode !== 'preview' || !dir) return
+      const path = dir + '/manifest.webmanifest'
+      const manifest = JSON.parse(readFileSync(path, 'utf8'))
+      manifest.id = '/matvalet/preview/'
+      manifest.name = 'Bengtssons Matval – förhandsvisning'
+      manifest.short_name = 'Matval Preview'
+      writeFileSync(path, JSON.stringify(manifest, null, 2) + '\n')
+    },
     generateBundle(_, bundle) {
       const staticFiles = ['manifest.webmanifest', 'favicon.ico', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'brand-portrait.webp', 'brand-thumb.webp']
       staticFiles.push(...readdirSync('public/food').filter(name=>name.endsWith('.webp')).sort().map(name=>'food/'+name))
@@ -16,9 +31,11 @@ export default defineConfig({
       for (const name of staticFiles) hash.update(readFileSync('public/' + name))
       hash.update(readFileSync('index.html'))
       hash.update(readFileSync('vite.config.ts'))
+      hash.update(mode)
+      const cachePrefix = mode === 'preview' ? 'bengtssons-preview-' : 'matvalet-'
       const version = hash.digest('hex').slice(0, 16)
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: `
-const cacheName = "matvalet-${version}";
+const cacheName = "${cachePrefix}${version}";
 const assets = ${JSON.stringify(assets)}.map(path => new URL(path, self.registration.scope).href);
 const fallbackFood = new URL("./food/vegetable.webp", self.registration.scope).href;
 const foodPath = new URL("./food/", self.registration.scope).href;
@@ -26,7 +43,7 @@ const installIcons = ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', '
   .map(path => new URL(path, self.registration.scope).href);
 const precache = assets.filter(url => (!url.startsWith(foodPath) && !installIcons.includes(url)) || url === fallbackFood);
 self.addEventListener("install", event => event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(precache.map(url => new Request(url, { cache: "reload" }))))));
-self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("matvalet-") && key !== cacheName).map(key => caches.delete(key)))).then(() => self.clients.claim())));
+self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("${cachePrefix}") && key !== cacheName).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   if (event.request.mode === "navigate" && event.request.url.startsWith(self.registration.scope)) {
@@ -51,4 +68,4 @@ self.addEventListener("fetch", event => {
     },
   }],
   test: { include: ['tests/**/*.test.ts'], testTimeout: 25000 },
-})
+}))

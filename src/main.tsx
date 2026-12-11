@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, ChevronLeft, C
 import { command, demo, generate, snapshot, supabase, type Snapshot } from './api'
 import { dateAt, days, groups, isoWeek, scale, units, type Item, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { fallbackFood, foodImage } from './food'
+import { storagePrefix } from './runtime'
 import './style.css'
 
 type View = 'home'|'vote'|'menu'|'shop'|'history'|'settings'
@@ -17,6 +18,8 @@ const parseInput = (text:string) => text.split(/[,\n]+/).map(x=>x.trim()).filter
 const lower = (s:string) => s.charAt(0).toLowerCase()+s.slice(1)
 const themeModes = ['system','light','dark'] as const
 type Theme = typeof themeModes[number]
+const inviteKey = storagePrefix + '-invite'
+const themeKey = storagePrefix + '-theme'
 
 function Brand() {
   return <div className="brand"><img className="brand-icon" src="./brand-thumb.webp" width={42} height={42} alt=""/><span>Bengtssons <strong>Matval</strong></span></div>
@@ -33,7 +36,7 @@ function Modal({title,children,close}: {title:string;children:ReactNode;close:()
   </dialog>
 }
 function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
-  const invitation = new URLSearchParams(location.hash.slice(1)).get('invite') ?? sessionStorage.getItem('matvalet-invite') ?? ''
+  const invitation = new URLSearchParams(location.hash.slice(1)).get('invite') ?? sessionStorage.getItem(inviteKey) ?? ''
   const [mode,setMode]=useState(invitation?'join':'create')
   const [email,setEmail]=useState('')
   const [name,setName]=useState('')
@@ -47,7 +50,7 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
     e.preventDefault(); setBusy(true);setMessage('')
     try {
       if (!signedIn && supabase) {
-        if(invitation) sessionStorage.setItem('matvalet-invite',invitation)
+        if(invitation) sessionStorage.setItem(inviteKey,invitation)
         const result = register
           ? await supabase.auth.signUp({email,password,options:{emailRedirectTo:new URL('./',location.href).href}})
           : await supabase.auth.signInWithPassword({email,password})
@@ -56,7 +59,7 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
       } else {
         const code = token.trim().match(/(?:^|[#&]invite=)([a-f0-9]{48})$/i)?.[1]?.toLowerCase()
         await command(mode,{name,family,token:code})
-        sessionStorage.removeItem('matvalet-invite')
+        sessionStorage.removeItem(inviteKey)
         history.replaceState(null,'',location.pathname+location.search)
         await reload()
       }
@@ -355,7 +358,7 @@ function App() {
   const [busy,setBusy]=useState(false)
   const [recipe,setRecipe]=useState<{p:Proposal;portions:number}>()
   const [theme,setTheme]=useState<Theme>(()=>{
-    const saved=localStorage.getItem('matvalet-theme')
+    const saved=localStorage.getItem(themeKey)
     return themeModes.find(m=>m===saved)??'system'
   })
   const seq=useRef(0)
@@ -373,14 +376,14 @@ function App() {
   }
   useEffect(()=>{
     document.documentElement.dataset.theme=theme
-    localStorage.setItem('matvalet-theme',theme)
+    localStorage.setItem(themeKey,theme)
   },[theme])
   useEffect(()=>{
     if(!supabase) return
     const {data}=supabase.auth.onAuthStateChange((event,session)=>{
       if(!session) {
         if(event==='SIGNED_OUT') {
-          sessionStorage.removeItem('matvalet-invite'); localStorage.removeItem('matvalet-theme'); setTheme('system')
+          sessionStorage.removeItem(inviteKey); localStorage.removeItem(themeKey); setTheme('system')
         }
         ++seq.current; setState(null);setRequested(undefined);setRecipe(undefined);setLoading(false);setError('');setNotice('');launched.current=''
       } else setLoading(true)

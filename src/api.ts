@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { isPreview, storagePrefix } from './runtime'
 import { dateAt, decide, defaults, emptyPreferences, groceries, weekAt, type Ingredient, type Item, type Meal, type Preferences, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { fallback, reserve } from '../supabase/functions/_shared/recipes.ts'
 
@@ -10,12 +11,12 @@ export interface Snapshot {
   proposals: Proposal[]; votes: Record<number,string>; results: {day:number;user:string;proposal:string}[]
   meals: (Meal & {original?:string})[]; items: Item[]; history: {start:string;status:string}[]; ratings: Record<string,string>
 }
-const url = import.meta.env.VITE_SUPABASE_URL
-const token = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+const url = isPreview ? undefined : import.meta.env.VITE_SUPABASE_URL
+const token = isPreview ? undefined : import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
 export const supabase = url && token ? createClient(url,token) : null
 export const demo = !supabase
 const demoStart = weekAt()
-const dataKey = 'matvalet-example-v1'
+const dataKey = storagePrefix + '-example-v1'
 interface Example {
   settings: Settings; preferences: Preferences; ballots: Record<string,Record<number,string>>; done: string[];
   status: Snapshot['status']; proposals: Proposal[]; meals: Snapshot['meals']; items: Item[]; next: number;
