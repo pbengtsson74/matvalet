@@ -2,11 +2,11 @@
 
 Allt görs i webbläsaren. För det här familjeflödet används gratisplanerna i Supabase, Cloudflare Workers AI och GitHub. Ha källkoden från leveransen tillgänglig. Nycklar och lösenord skrivs endast i respektive leverantörs inställningar.
 
-## 1. Skapa GitHub-repositoryt
+## 1. Förbered GitHub Pages
 
-1. Öppna sidan **New repository** på GitHub. Välj ägare `pbengtsson74`, namn `matvalet` och synlighet **Public** för GitHub Pages Free. Initialisera med en README om du behöver en huvudbranch i ett nytt repository.
-2. Importera källkoden från utvecklingsbranchen `v0.1.0/matvalet` eller använd källkodsarkivet i leveransen. Om du importerar via GitHubs webbredigerare kan du öppna det nya repositoryt i **github.dev** med tangenten **.** och ladda upp projektets filer inklusive `.github`. I Chromebooks app Filer visar **Ctrl + .** dolda filer. Öppna ändringarna i GitHubs versionshantering och skapa en samlad PR till `main`.
-3. Låt **Matvalet CI** bli grön och slå sedan ihop PR:n. I **Settings → Pages → Build and deployment**, välj **GitHub Actions** som källa.
+1. Kontrollera att repositoryt heter `pbengtsson74/matvalet` och att synligheten är **Public**. Det räcker med GitHub Free för Pages och Actions i ett publikt repository.
+2. Öppna **Settings → Pages → Build and deployment** och välj **GitHub Actions** som källa. Du kan fylla i tjänsteinställningarna nedan medan pull requesten är öppen.
+3. Vänta med att slå ihop pull requesten och köra publiceringsflödet tills du uttryckligen har godkänt releasen. CI på pull requesten kör tester och bygger appen utan att publicera.
 
 GitHubs publicerade standardadress för det här repositoryt blir `https://pbengtsson74.github.io/matvalet/` när publiceringen lyckas. Den adressen används i resten av guiden. Vid privat källkod kan **Cloudflare Pages Free → Connect to Git** användas, med byggkommando `npm run build`, utdatamapp `dist` och samma publika byggvariabler. Använd då Cloudflare Pages-adressen i stället. [GitHub New](https://github.com/new) · [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) · [Cloudflare Pages](https://developers.cloudflare.com/pages/framework-guides/deploy-a-vite3-project/)
 
@@ -29,7 +29,7 @@ Om projektet pausas, öppna Supabase och välj att återställa projektet. För 
 
 Matvalet använder Cloudflare eftersom Gemini kräver betald användning för en API-klient som tillgängliggörs för familjen inom EES. Ingen Gemini-nyckel behövs. [Workers AI REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) · [Geminis villkor](https://ai.google.dev/gemini-api/terms)
 
-## 4. Publicera utan terminal
+## 4. Förbered publiceringen utan terminal
 
 1. I Supabase **Project Settings → API Keys**, hämta **Project URL** och den **publicerbara** nyckeln som börjar med `sb_publishable_`. Kopiera **Project Reference ID** från projektinställningarna.
 2. I GitHub **Settings → Secrets and variables → Actions → Variables** skapar du följande variabler.
@@ -42,8 +42,10 @@ Matvalet använder Cloudflare eftersom Gemini kräver betald användning för en
    | `VITE_OPEN_SIGNUP` | Valfri, `true` endast vid avsiktlig självregistrering |
 
 3. För att GitHub ska kunna driftsätta Edge Function, skapa en tillfällig **Supabase Personal Access Token** i Supabase kontoavdelning **Access Tokens**. Lägg token i GitHub **Secrets → New repository secret** som `SUPABASE_ACCESS_TOKEN`. Lägg aldrig en Supabase-servernyckel i en `VITE_`-variabel.
-4. Öppna GitHub **Actions → Publicera Matvalet → Run workflow**, välj `main` och markera att Edge Function ska driftsättas. Kör arbetsflödet. Efter en lyckad körning finns webbadressen under GitHubs environment **github-pages** och funktionen `generate` under **Edge Functions** i Supabase.
+4. Efter godkänd release och sammanslagen PR, öppna **Actions → Publicera Matvalet → Run workflow**. Välj `main` och markera både GitHub Pages och driftsättning av Edge Function vid första körningen. Kör arbetsflödet. Efter en lyckad körning finns webbadressen under GitHubs environment **github-pages** och funktionen `generate` under **Edge Functions** i Supabase.
 5. Om webbappen publiceras på Cloudflare Pages, avmarkera GitHub Pages i det manuella arbetsflödet och markera att Edge Function ska driftsättas. Låt Cloudflare bygga webbappen från huvudbranchen. När funktionen är driftsatt kan du ta bort GitHub-hemligheten och återkalla den tillfälliga Supabase-token. Vid en senare funktionsuppdatering skapar du en tillfällig token igen. För en publicering som enbart gäller webbgränssnittet lämnar du rutan för backend tom.
+
+CI laddar inte upp några byggartefakter. Publiceringsflödet behåller Pages-artefakten i en dag och städar sedan ned till högst två Pages-artefakter.
 
 Funktionskonfigurationen använder `verify_jwt=false` för gatewayns äldre signaturkontroll. Edge Function kontrollerar användarens token med Supabase Auth och databasen kontrollerar medlemskap före generering. Behåll den inbyggda verifieringen i koden.
 
