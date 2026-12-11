@@ -406,3 +406,9 @@ dialog::backdrop {background:#14231cb0}
 .price-source {flex-wrap:wrap}
 .source-note a {color:var(--accent-deep)}
 .dialog-content .recipe-price {font-weight:750;color:var(--ink)}
+
+.week-controls {display:flex;align-items:center;justify-content:center;gap:12px;margin:0 0 16px}
+.week-controls>div {display:grid;justify-items:center}
+.week-controls .week-pill {margin:0}
+.week-controls .text-button {min-height:44px}
+.week-controls .secondary {width:44px;padding:0}

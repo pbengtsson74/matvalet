@@ -55,6 +55,10 @@ export function dateAt(start: string, day: number) {
   d.setUTCDate(d.getUTCDate()+day)
   return d
 }
+export function mondayOf(date: string) {
+  const d=dateAt(date,0)
+  return dateAt(date,-((d.getUTCDay()+6)%7)).toISOString().slice(0,10)
+}
 export function isoWeek(start: string) {
   const d = dateAt(start, 3)
   const year = d.getUTCFullYear()

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Snapshot } from '../src/api'
-import { dateAt, defaults, isoWeek } from '../supabase/functions/_shared/domain.ts'
+import { dateAt, defaults, isoWeek, mondayOf } from '../supabase/functions/_shared/domain.ts'
 import { claim, makeDb, newUser, publish, query, read, rpc } from './db.ts'
 
 it('hanterar paus, ny bekräftelse, personligt resultat och slutlig låsning',async()=>{
@@ -56,8 +56,44 @@ it('hanterar paus, ny bekräftelse, personligt resultat och slutlig låsning',as
     expect(result.results).toHaveLength(6)
     expect(result.votes[0]).toBe(snap.proposals.find(p=>p.day===0&&p.slot===0)!.id)
     await expect(vote(a,0,1)).rejects.toThrow(/inte öppen/)
-    await pause(start,start,true)
+    const blocked=await pause(start,start,true)
+    expect(blocked).toMatchObject({changed:0,lockedWeeks:[start]})
     expect((await read<Snapshot>(db,a,start)).pausedDays).toEqual([1])
+
+    const future=dateAt(start,7).toISOString().slice(0,10)
+    const futureEnd=dateAt(future,6).toISOString().slice(0,10)
+    const saved=await pause(future,futureEnd,true)
+    expect(saved).toMatchObject({changed:7,firstChanged:future,lockedWeeks:[]})
+    for(const user of [a,b]) {
+      const reopened=await read<Snapshot>(db,user,dateAt(future,2).toISOString().slice(0,10))
+      expect(reopened).toMatchObject({start:future,activeDays:[],proposals:[],meals:[],items:[]})
+    }
+    expect((await read<Snapshot>(db,a,start)).status).toBe('ready')
+    await pause(future,future,false)
+    expect((await read<Snapshot>(db,b,future)).activeDays).toEqual([0])
+
+    let winter=mondayOf(start.slice(0,4)+'-12-31')
+    if(winter<=futureEnd) winter=mondayOf(String(Number(start.slice(0,4))+1)+'-12-31')
+    const winterEnd=dateAt(winter,20).toISOString().slice(0,10)
+    await pause(winter,winterEnd,true)
+    expect(dateAt(winterEnd,0).getUTCFullYear()).toBeGreaterThan(dateAt(winter,0).getUTCFullYear())
+    for(const offset of [0,7,14]) {
+      const entry=await read<Snapshot>(db,b,dateAt(winter,offset).toISOString().slice(0,10))
+      expect(entry.activeDays).toEqual([])
+    }
+
+    const replacement=result.proposals.find(p=>p.day===0&&p.slot===2)!
+    const original=result.meals[0].original
+    await rpc(db,b,'replace',{start,day:0,proposal:replacement.id,confirmed:true})
+    const after=await read<Snapshot>(db,a,start)
+    const partner=await read<Snapshot>(db,b,start)
+    expect(after.meals[0]).toMatchObject({proposal:replacement.id,original})
+    expect(partner.meals).toEqual(after.meals)
+    expect(partner.items).toEqual(after.items)
+    expect(after.votes).toEqual(result.votes)
+    expect(after.results).toEqual(result.results)
+    expect(after.items).not.toEqual(result.items)
+
   } finally {await db.close()}
 })
 
