@@ -1,0 +1,61 @@
+name: Publicera isolerad förhandsvisning
+on:
+  push:
+    branches: [main]
+    paths: ['.github/pages/production-snapshot.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: matvalet-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          ref: pages-preview-assets
+          path: .pages-preview
+          persist-credentials: false
+      - name: Kopiera verifierade produktionsfiler
+        run: node scripts/stage-current-pages.mjs dist
+      - name: Lägg till den isolerade förhandsvisningen
+        run: bash scripts/stage-pages-preview.sh dist .pages-preview
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+          retention-days: 1
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}preview/
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+  retain:
+    if: always() && needs.build.result == 'success'
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Behåll högst två Pages-artefakter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=github-pages&per_page=100" --jq '.artifacts[] | [.created_at,.id] | @tsv' |
+            sort -r | tail -n +3 | cut -f2 | while read -r artifact; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact"
+            done

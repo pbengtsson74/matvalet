@@ -45,6 +45,15 @@ jobs:
           esac
       - run: npm run lint && npm test && npm run build
       - run: node scripts/check-secrets.mjs --dist
+      - uses: actions/checkout@v6
+        if: inputs.publish_pages
+        with:
+          ref: pages-preview-assets
+          path: .pages-preview
+          persist-credentials: false
+      - name: Behåll förhandsvisningen
+        if: inputs.publish_pages
+        run: bash scripts/stage-pages-preview.sh dist .pages-preview
       - uses: actions/configure-pages@v5
         if: inputs.publish_pages
       - uses: actions/upload-pages-artifact@v4

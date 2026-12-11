@@ -1,0 +1,14 @@
+{
+  "origin": "https://pbengtsson74.github.io/matvalet/",
+  "revision": "e341522d110891ee45eea14e3cee1bcfde663d0a",
+  "files": {
+    "assets/index-CPbjFlvq.js": "20cbe2568abddafc44634995d82afde36173c11af9c6139b7747aac49c0f2443",
+    "assets/index-DMb4_OAI.css": "de5b959dd63bda72d3c273125ffd778860f847d5ee693e94bf87d9019c22f455",
+    "icon-192.png": "88c2008a49dbb354ca1d08d296427341a39d89407184e196b7be925a6464c83b",
+    "icon-512.png": "70355e00a3f0cacfd5266b50fcbb3fd9a814fc1bf301221cf5c270cec4c3ebb9",
+    "icon.svg": "1013022d804251c96554835b96088f875586bf16a61bacf233e73754b24ce201",
+    "index.html": "afbfe04cfa56ea663a5b64659566a5414cc63528315edcd92436bb681f514f76",
+    "manifest.webmanifest": "8b5f4170b798e4c2f42ab27e5c98366c22a624e8516b9273fadb981f40189a9b",
+    "sw.js": "71579a92b378e3347bcd52514e671efc1f6f8b561fc81e4e0ac589b7d1d44f17"
+  }
+}
