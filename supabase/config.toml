@@ -1,0 +1,4 @@
+project_id = "matvalet"
+
+[functions.generate]
+verify_jwt = false

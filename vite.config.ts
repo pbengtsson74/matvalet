@@ -1,0 +1,35 @@
+import { defineConfig } from 'vitest/config'
+import react from '@vitejs/plugin-react'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+
+export default defineConfig({
+  base: './',
+  plugins: [react(), {
+    name: 'matvalet-offline',
+    generateBundle(_, bundle) {
+      const staticFiles = ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png']
+      const assets = ['./', './index.html', ...staticFiles.map(name => './' + name), ...Object.keys(bundle).map(name => './' + name)]
+      const hash = createHash('sha256')
+      for (const file of Object.values(bundle)) hash.update(file.type === 'chunk' ? file.code : file.source)
+      for (const name of staticFiles) hash.update(readFileSync('public/' + name))
+      hash.update(readFileSync('index.html'))
+      hash.update(readFileSync('vite.config.ts'))
+      const version = hash.digest('hex').slice(0, 16)
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: `
+const cacheName = "matvalet-${version}";
+const assets = ${JSON.stringify(assets)}.map(path => new URL(path, self.registration.scope).href);
+self.addEventListener("install", event => event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets))));
+self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("matvalet-") && key !== cacheName).map(key => caches.delete(key)))).then(() => self.clients.claim())));
+self.addEventListener("fetch", event => {
+  if (event.request.method !== "GET") return;
+  if (event.request.mode === "navigate" && event.request.url.startsWith(self.registration.scope)) {
+    event.respondWith(fetch(event.request, { signal: AbortSignal.timeout(3500) }).catch(() => caches.open(cacheName).then(cache => cache.match(assets[0]))));
+  } else if (assets.includes(event.request.url)) {
+    event.respondWith(caches.open(cacheName).then(cache => cache.match(event.request, { ignoreVary: true })).then(response => response || fetch(event.request)));
+  }
+});` })
+    },
+  }],
+  test: { include: ['tests/**/*.test.ts'], testTimeout: 25000 },
+})
