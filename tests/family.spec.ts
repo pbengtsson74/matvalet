@@ -111,31 +111,34 @@ test('två konton röstar, delar uppdaterad handlingslista och öppnar historik 
   await second.close()
 })
 
-test('en sparad session förnyas på nytt och en återkallad refresh-token leder till inloggning',async({page})=>{
+test('en sparad session förnyas på nytt och en återkallad refresh-token leder till inloggning',async({browser,page})=>{
   await page.goto('/')
   await register(page,'Session')
   await page.getByLabel('Familjenamn').fill('Sessionsfamilj')
   await page.getByRole('button',{name:'Fortsätt'}).click()
   await expect(page.getByRole('heading',{name:'Vad ska vi äta?'})).toBeVisible()
-  const expire=async(revoke:boolean)=>page.evaluate(revoke=>{
-    const key=Object.keys(localStorage).find(k=>k.endsWith('-auth-token'))!
-    const session=JSON.parse(localStorage.getItem(key)!)
-    const previous=session.refresh_token
-    session.expires_at=1
-    if(revoke) session.refresh_token='revoked-fixture'
-    localStorage.setItem(key,JSON.stringify(session))
-    return previous
-  },revoke)
-  const previous=await expire(false)
-  const renewed=page.waitForResponse(r=>r.url().includes('grant_type=refresh_token')&&r.status()===200)
-  await page.reload()
+  const url=page.url()
+  const saved=await page.context().storageState()
+  const origin=saved.origins.find(o=>o.origin===new URL(url).origin)!
+  const entry=origin.localStorage.find(item=>item.name.endsWith('-auth-token'))!
+  const old=JSON.parse(entry.value)
+  await page.close()
+  entry.value=JSON.stringify({...old,expires_at:1})
+  const restored=await browser.newContext({storageState:saved})
+  const reopening=await restored.newPage()
+  const renewed=reopening.waitForResponse(r=>r.url().includes('grant_type=refresh_token')&&r.status()===200,{timeout:15000})
+  await reopening.goto(url)
   await renewed
-  await expect(page.getByRole('heading',{name:'Vad ska vi äta?'})).toBeVisible()
-  await expect.poll(()=>page.evaluate(()=>{
-    const key=Object.keys(localStorage).find(k=>k.endsWith('-auth-token'))!
-    return JSON.parse(localStorage.getItem(key)!).refresh_token
-  })).not.toBe(previous)
-  await expire(true)
-  await page.reload()
-  await expect(page.getByRole('heading',{name:'Välkommen till bords'})).toBeVisible()
+  await expect(reopening.getByRole('heading',{name:'Vad ska vi äta?'})).toBeVisible()
+  const updated=await restored.storageState()
+  const updatedEntry=updated.origins.find(o=>o.origin===origin.origin)!.localStorage.find(item=>item.name===entry.name)!
+  expect(JSON.parse(updatedEntry.value).refresh_token).not.toBe(old.refresh_token)
+  await restored.close()
+
+  updatedEntry.value=JSON.stringify({...JSON.parse(updatedEntry.value),expires_at:1,refresh_token:'revoked-fixture'})
+  const revoked=await browser.newContext({storageState:updated})
+  const denied=await revoked.newPage()
+  await denied.goto(url)
+  await expect(denied.getByRole('heading',{name:'Välkommen till bords'})).toBeVisible()
+  await revoked.close()
 })
