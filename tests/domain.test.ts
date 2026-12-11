@@ -64,7 +64,8 @@ it('skickar ett schema och validerar det mockade Workers AI-svaret',async()=>{
   const result=await generateWithAI(c,{account:'test',token:'test'},async(_url,options)=>{
     expect(options?.body).toContain('"json_schema"')
     expect(options?.body).not.toContain('alice@example.test')
-    return Response.json({success:true,result:{response:{recipes:fixtures}}})
+    const recipes=fixtures.map(recipe=>Object.fromEntries(Object.entries(recipe).filter(([key])=>key!=='pricing'&&key!=='price')))
+    return Response.json({success:true,result:{response:{recipes}}})
   })
   expect(result).toEqual(fixtures)
   await expect(generateWithAI(c,{account:'test',token:'test'},async()=>new Response('',{status:429}))).rejects.toThrow()

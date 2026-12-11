@@ -9,7 +9,7 @@ async function register(page:Page,name:string) {
 }
 async function vote(page:Page,index:number) {
   for(let i=0;i<4;i++){
-    await page.getByRole('button',{name:/^Välj /}).nth(index).click()
+    await page.locator('.voting-recipes').getByRole('button',{name:/^Välj /}).nth(index).click()
     await expect(page.getByText((i+1)+' av 4 dagar valda')).toBeVisible()
     if(i<3) await page.getByRole('button',{name:'Nästa dag'}).click()
   }
@@ -23,7 +23,7 @@ test('två konton röstar, delar uppdaterad handlingslista och öppnar historik 
   await register(page,'Alice')
   await page.getByLabel('Familjenamn').fill('Familjen Lind')
   await page.getByRole('button',{name:'Fortsätt'}).click()
-  await expect(page.getByRole('button',{name:/^Välj /})).toHaveCount(3)
+  await expect(page.locator('.voting-recipes').getByRole('button',{name:/^Välj /})).toHaveCount(3)
   await expect(page.getByText('Reservrecept',{exact:true})).toBeVisible()
   await expect(page.getByRole('heading',{name:'Vad ska vi äta?'})).toBeVisible()
   const thumbnail=page.locator('.recipe-card img').first()
@@ -42,7 +42,7 @@ test('två konton röstar, delar uppdaterad handlingslista och öppnar historik 
   await expect(recipe.locator('.ingredients strong').first()).not.toHaveText(originalAmount!)
   await recipe.getByRole('button',{name:'Stäng'}).click()
   await page.route('**/rest/v1/rpc/mat_command',route=>route.abort())
-  await page.getByRole('button',{name:/^Välj /}).first().click()
+  await page.locator('.voting-recipes').getByRole('button',{name:/^Välj /}).first().click()
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(page.getByText('0 av 4 dagar valda')).toBeVisible()
   await page.unroute('**/rest/v1/rpc/mat_command')
@@ -66,6 +66,14 @@ test('två konton röstar, delar uppdaterad handlingslista och öppnar historik 
   await page.getByRole('navigation').getByRole('button',{name:'Mina val'}).click()
   await vote(page,0)
   await expect(page.getByRole('heading',{name:'Dina val är sparade'})).toBeVisible()
+  await page.getByRole('button',{name:'Ändra val',exact:true}).first().click()
+  await page.locator('.voting-recipes').getByRole('button',{name:/^Välj /}).nth(2).click()
+  await expect(page.getByRole('heading',{name:'Dina val är sparade'})).not.toBeVisible()
+  await page.getByRole('button',{name:'Torsdag',exact:true}).click()
+  await page.getByRole('button',{name:'Bekräfta mina val'}).click()
+  await page.getByRole('dialog').getByRole('button',{name:'Bekräfta',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Dina val är sparade'})).toBeVisible()
+
   await expect(bob.getByText('0 av 4 dagar valda')).toBeVisible()
   await vote(bob,1)
   await expect(bob.getByRole('heading',{name:'Matsedel',exact:true})).toBeVisible()
@@ -101,4 +109,33 @@ test('två konton röstar, delar uppdaterad handlingslista och öppnar historik 
   await expect(page.getByRole('heading',{name:'Veckohistorik'})).toBeVisible()
   await expect(page.getByRole('navigation').getByRole('button',{name:'Historik'})).toHaveAttribute('aria-current','page')
   await second.close()
+})
+
+test('en sparad session förnyas på nytt och en återkallad refresh-token leder till inloggning',async({page})=>{
+  await page.goto('/')
+  await register(page,'Session')
+  await page.getByLabel('Familjenamn').fill('Sessionsfamilj')
+  await page.getByRole('button',{name:'Fortsätt'}).click()
+  await expect(page.getByRole('heading',{name:'Vad ska vi äta?'})).toBeVisible()
+  const expire=async(revoke:boolean)=>page.evaluate(revoke=>{
+    const key=Object.keys(localStorage).find(k=>k.endsWith('-auth-token'))!
+    const session=JSON.parse(localStorage.getItem(key)!)
+    const previous=session.refresh_token
+    session.expires_at=1
+    if(revoke) session.refresh_token='revoked-fixture'
+    localStorage.setItem(key,JSON.stringify(session))
+    return previous
+  },revoke)
+  const previous=await expire(false)
+  const renewed=page.waitForResponse(r=>r.url().includes('grant_type=refresh_token')&&r.status()===200)
+  await page.reload()
+  await renewed
+  await expect(page.getByRole('heading',{name:'Vad ska vi äta?'})).toBeVisible()
+  await expect.poll(()=>page.evaluate(()=>{
+    const key=Object.keys(localStorage).find(k=>k.endsWith('-auth-token'))!
+    return JSON.parse(localStorage.getItem(key)!).refresh_token
+  })).not.toBe(previous)
+  await expire(true)
+  await page.reload()
+  await expect(page.getByRole('heading',{name:'Välkommen till bords'})).toBeVisible()
 })

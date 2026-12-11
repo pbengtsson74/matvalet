@@ -1,3 +1,4 @@
+import { priceRecipe, type PriceBook } from './pricing.ts'
 import { canonical, categories, groups, units, type Ingredient, type Preferences, type Recipe, type Settings } from './domain.ts'
 
 const ingredient = (name: string, amount: number, unit: string, group: number): Ingredient => ({name, amount, unit, group:groups[group]})
@@ -79,7 +80,7 @@ export function fits(recipe: Recipe, settings: Settings, preferences: Preference
   const name = canonical(recipe.name)
   const text = canonical([recipe.name,recipe.description,recipe.category,...recipe.ingredients.map(i=>i.name),...recipe.tags,...recipe.steps].join(' '))
   const excluded = [...settings.exclude,...preferences.flatMap(p=>[...p.avoid,...p.allergies])]
-  return recipe.minutes<=settings.minutes && (recipe.price <= (settings.budget ? 35 : 100))
+  return recipe.minutes<=settings.minutes
     && !history.map(canonical).includes(name)
     && !excluded.map(canonical).filter(Boolean).some(value => {
       const term=value.replace(/^(?:allergi mot |intolerans mot )/,'')
@@ -109,11 +110,12 @@ export function validateRecipes(value: unknown, settings: Settings, prefs: Prefe
   }
   return value
 }
-export function fallback(settings: Settings, prefs: Preferences[], history: string[], start: string) {
+export function fallback(settings: Settings, prefs: Preferences[], history: string[], start: string, prices: PriceBook = {}) {
   const offset = Math.floor(Date.parse(start)/604800000)
   const rotated = reserve.map((_,i)=>reserve[(i+offset%reserve.length+reserve.length)%reserve.length])
   const favorites = prefs.flatMap(p=>p.favorites.map(canonical))
-  const candidates = rotated.filter(r=>fits(r,settings,prefs,history)).sort((a,b)=>Number(favorites.includes(canonical(b.name)))-Number(favorites.includes(canonical(a.name))))
+  const rated = (recipe:Recipe) => Number(favorites.includes(canonical(recipe.name)))*2 + Number(!settings.budget || priceRecipe(recipe,prices).price<=35)
+  const candidates = rotated.filter(r=>fits(r,settings,prefs,history)).sort((a,b)=>rated(b)-rated(a))
   const picked: Recipe[] = []
   for (let i=0;i<settings.days.length*settings.options;i++) {
     const index = candidates.findIndex(r=>!picked.slice(i-i%settings.options,i).some(p=>p.category===r.category))
@@ -122,5 +124,5 @@ export function fallback(settings: Settings, prefs: Preferences[], history: stri
     const portions = settings.dinner + settings.boxes
     picked.push({...item,portions,ingredients:item.ingredients.map(v=>({...v,amount:Math.round(v.amount*portions/4*100)/100}))})
   }
-  return validateRecipes(picked,settings,prefs,history)
+  return validateRecipes(picked,settings,prefs,history).map(recipe=>priceRecipe(recipe,prices))
 }

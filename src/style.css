@@ -26,17 +26,17 @@
 }
 :root[data-theme=dark] {
   color-scheme: dark;
-  --bg:#17211b; --surface:#202d24; --sidebar:#1b281f; --ink:#f2f4e9;
-  --muted:#c0cdbd; --subtle:#a8baa7; --line:#364638; --accent:#b4d7a5;
-  --accent-deep:#c8e5bb; --accent-ink:#172a1c; --soft:#2c4231; --soft-alt:#293b2e; --selected:#2b4231; --danger:#ffad98;
+  --bg:#222c24; --surface:#334238; --sidebar:#29362e; --ink:#faf2df;
+  --muted:#e0dbc9; --subtle:#c6c6b0; --line:#546554; --accent:#e6c38f;
+  --accent-deep:#f3d9ae; --accent-ink:#2c261a; --soft:#3e5040; --soft-alt:#3a493c; --selected:#405844; --danger:#ffad98;
   color:var(--ink); background:var(--bg);
 }
 @media (prefers-color-scheme:dark) {
   :root:not([data-theme=light]) {
     color-scheme:dark;
-    --bg:#17211b; --surface:#202d24; --sidebar:#1b281f; --ink:#f2f4e9;
-    --muted:#c0cdbd; --subtle:#a8baa7; --line:#364638; --accent:#b4d7a5;
-    --accent-deep:#c8e5bb; --accent-ink:#172a1c; --soft:#2c4231; --soft-alt:#293b2e; --selected:#2b4231; --danger:#ffad98;
+    --bg:#222c24; --surface:#334238; --sidebar:#29362e; --ink:#faf2df;
+    --muted:#e0dbc9; --subtle:#c6c6b0; --line:#546554; --accent:#e6c38f;
+    --accent-deep:#f3d9ae; --accent-ink:#2c261a; --soft:#3e5040; --soft-alt:#3a493c; --selected:#405844; --danger:#ffad98;
     color:var(--ink);background:var(--bg);
   }
 }
@@ -389,3 +389,20 @@ dialog::backdrop {background:#14231cb0}
   .brand-icon {width:32px;height:32px}
   .step-label {font-size:9px}
 }
+
+.choices-summary {margin:0 0 20px}
+.choices-summary h2 {margin:0 0 9px;font-size:19px}
+.choice-days,.pause-ranges {display:grid;gap:8px;list-style:none;padding:0;margin:0}
+.choice-day {display:flex;align-items:center;gap:8px;padding:8px 11px;min-width:0}
+.choice-day .food-photo {width:62px;aspect-ratio:1;flex:none}
+.choice-detail {display:grid;gap:2px;flex:1;min-width:0;overflow-wrap:anywhere}
+.choice-state {font-size:13px;font-weight:650}
+.choice-detail small {color:var(--muted);font-size:11px}
+.choice-buttons {display:grid;justify-items:end}
+.choice-buttons .text-button {white-space:nowrap;min-height:44px}
+.pause-note {display:flex;align-items:center;gap:6px;padding:10px 12px;border-radius:12px;background:var(--soft-alt);color:var(--ink);font-size:13px;margin:12px 0}
+.pause-ranges {margin-top:12px}
+.pause-ranges li {display:flex;gap:8px;justify-content:space-between;align-items:center;border-top:1px solid var(--line);font-size:13px}
+.price-source {flex-wrap:wrap}
+.source-note a {color:var(--accent-deep)}
+.dialog-content .recipe-price {font-weight:750;color:var(--ink)}

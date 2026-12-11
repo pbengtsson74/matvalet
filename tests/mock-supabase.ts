@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { claim, makeDb, newUser, publish, read, rpc } from './db.ts'
 
 const db=await makeDb()
+const refreshTokens=new Map<string,string>()
 const users=new Map<string,{id:string;password:string}>()
 createServer(async(req,res)=>{
   res.setHeader('content-type','application/json')
@@ -25,13 +26,19 @@ createServer(async(req,res)=>{
         const id=await newUser(db,body.email)
         users.set(body.email,{id,password:body.password})
       }
-      const user=users.get(body.email)
-      if(!user||user.password!==body.password) return respond(400,{msg:'Invalid credentials'})
+      const refresh=url.searchParams.get('grant_type')==='refresh_token'
+      const email=refresh?refreshTokens.get(body.refresh_token):body.email
+      const user=users.get(email??'')
+      if(!user||(!refresh&&user.password!==body.password)) return respond(400,{code:'refresh_token_not_found',msg:'Invalid credentials'})
+      const refreshToken=crypto.randomUUID()
+      if(refresh) refreshTokens.delete(body.refresh_token)
+      refreshTokens.set(refreshToken,email)
       const expiresAt=Math.floor(Date.now()/1000)+3600
       const token='eyJhbGciOiJIUzI1NiJ9.'+Buffer.from(JSON.stringify({sub:user.id,exp:expiresAt,role:'authenticated'})).toString('base64url')+'.mock'
-      return respond(200,{access_token:token,token_type:'bearer',refresh_token:'mock-refresh',expires_in:3600,expires_at:expiresAt,user:{id:user.id,email:body.email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}}})
+      return respond(200,{access_token:token,token_type:'bearer',refresh_token:refreshToken,expires_in:3600,expires_at:expiresAt,user:{id:user.id,email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}}})
     }
     if(!account||!actor)return respond(401,{code:'PGRST301',message:'Logga in'})
+    if(url.pathname==='/auth/v1/logout') return respond(204,{})
     if(url.pathname==='/rest/v1/rpc/mat_snapshot') return respond(200,await read(db,actor,body.requested??undefined))
     if(url.pathname==='/rest/v1/rpc/mat_command') return respond(200,await rpc(db,actor,body.action,body.data))
     if(url.pathname==='/functions/v1/generate'){
