@@ -44,7 +44,14 @@ def pooler_options(dsn, project):
     decoded_probe = unquote(raw_password).strip().lower() if at and colon else ''
     if decoded_probe in ('[your-password]', '[your_password]', '<your-password>', '<your_password>'):
         raise BackupError('DB09: Lösenordsplatshållaren finns kvar. Ersätt den med det URI-kodade databaslösenordet.')
-    if at and colon and (authority.count('@') > 1 or any(c in raw_password for c in '[]')):
+    unescaped_delimiter = not at and re.match(
+        r'^postgres\.[a-z0-9]{20}:[^@]*[/?#][^@]*@', remainder,
+    )
+    unsafe_password = at and colon and (
+        authority.count('@') > 1 or any(c in raw_password for c in '[]')
+        or any(ord(c) < 33 or ord(c) == 127 for c in raw_password)
+    )
+    if unescaped_delimiter or unsafe_password:
         raise BackupError('DB10: Ogiltig lösenordskodning. Bygg URI:n med det okodade lösenordet i den lokala hjälpsidan.')
     if any(ord(c) < 33 or ord(c) == 127 for c in dsn):
         raise BackupError('DB03: Fel URI-format. Ta bort radbrytningar och använd URI-kodning för blanksteg i lösenordet.')

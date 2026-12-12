@@ -47,7 +47,7 @@ class DiagnosticTests(unittest.TestCase):
             self.assert_diagnostic('DB09', DSN.replace(ENCODED, placeholder))
 
     def test_bad_password_encoding(self):
-        for invalid in ('synthetic%G0', '%', '%ff', '%00', '%0a', 'synthetic@bad', 'synthetic[bad]'):
+        for invalid in ('synthetic%G0', '%', '%ff', '%00', '%0a', 'synthetic@bad', 'synthetic[bad]', 'bad/part', 'bad#part', 'bad?part', 'bad part'):
             self.assert_diagnostic('DB10', DSN.replace(ENCODED, invalid))
 
     def test_valid_uri_preserves_password_and_forces_tls(self):
