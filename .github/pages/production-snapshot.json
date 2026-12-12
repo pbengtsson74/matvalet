@@ -1,10 +1,10 @@
 {
   "origin": "https://pbengtsson74.github.io/matvalet/",
-  "revision": "c6c5c78283bce16a436cb060194d1aa32f1f665e",
+  "revision": "18e80eb9e48dd14200595ff3728057b2f829564e",
   "files": {
     "apple-touch-icon.png": "8f8573eea952e52a70ce393986aea09514f4807e38bf1e66403ef4158f891604",
     "assets/index-DE0Ah07W.css": "8ca485c849f3be6480b06e22a21926b499a71e266222272d9ed160a755f793ff",
-    "assets/index-Dr8sTK89.js": "1625ebbe3a1f4168b4d651528520d318c0f0714e61b0a66ed7be8b484ae8db3f",
+    "assets/index-EYq5c9iw.js": "9e326db3a2000810ddfcecc7119e284def2d23f4ad05203a0884b7add34e148a",
     "brand-portrait.webp": "31d2e44b826a85395902bf82ea49cf64e14b2881ce316908a4d43fae6161dc75",
     "brand-thumb.webp": "06bcb78ec21f0d23c6f17db7b905d36f32ade71fe0d5b79219a746f6efd2088a",
     "favicon.ico": "20e426dafb5181bd61654a66cdb8bb258584540ae124476d5c6bb8f282bded1a",
@@ -23,8 +23,8 @@
     "icon-192.png": "38162179ab14b71763a2ee0fe1ca8aa52f278e829bc6977a1f29b260522e5694",
     "icon-512.png": "35a01897407186c5146ba393c28af3185237226c4a79fabaf91de1cb1037caa8",
     "icon-maskable-512.png": "975570dd63c1b3293d4fbc93d2d2acf67f7d107926941da530308d23ce556e1e",
-    "index.html": "27a6e995d0cab060e7fbbf5f43a55d77574981285a28578764f45b61d6a25c67",
+    "index.html": "d3bcf412ca3ae0e94bb58e1325c9e8a28a3c638350c1bdc3a3b5561bac8f08ed",
     "manifest.webmanifest": "6cc764a3317399ef4b0d354de2f86e5fff5de02313115f4116ae6b0b10f92f44",
-    "sw.js": "14d4a03fa524a57369da2252c8b982ff44fe5ca7696245afef3bfab9a8798a54"
+    "sw.js": "cd55a22b4a1eb57f9c42b582e5b0534802b4520c67b93f184f2bc70f72dfb8d2"
   }
 }
