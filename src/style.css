@@ -424,3 +424,9 @@ dialog::backdrop {background:#14231cb0}
 .choice-vote-details dl {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:6px 12px;margin:0 0 8px;overflow-wrap:anywhere}
 .choice-vote-details dt {color:var(--muted)}
 .choice-vote-details dd {margin:0}
+
+.store-export-button {margin-bottom:15px}
+.store-export-text {display:block;width:100%;margin:5px 0 12px;resize:vertical}
+.store-export-links {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.store-export-links a {text-decoration:none}
+.store-export-text {background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}

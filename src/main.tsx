@@ -5,6 +5,7 @@ import { command, demo, generate, snapshot, supabase, type CommandResult, type S
 import { dateAt, days, groups, isoWeek, mondayOf, scale, units, type Item, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.ts'
 import { fallbackFood, foodImage } from './food'
+import { storeList } from './store-export'
 import { isPreview, storagePrefix } from './runtime'
 import './style.css'
 
@@ -324,6 +325,9 @@ function RecipeDialog({p,initial,state,busy,run,close}: {p:Proposal;initial:numb
 
 function ShopView({state,busy,run,onMenu,notice}: {state:Snapshot;busy:boolean;run:Run;onMenu:()=>void;notice:(msg:string)=>void}) {
   const [hide,setHide]=useState(false)
+  const [exporting,setExporting]=useState(false)
+  const [onlyRemaining,setOnlyRemaining]=useState(true)
+  const [copyStatus,setCopyStatus]=useState('')
   const [adding,setAdding]=useState(false)
   const [editing,setEditing]=useState<Item>()
   const [amount,setAmount]=useState('1')
@@ -332,6 +336,7 @@ function ShopView({state,busy,run,onMenu,notice}: {state:Snapshot;busy:boolean;r
   const [group,setGroup]=useState(groups[7])
   const items=state.items.filter(i=>!i.deleted)
   const visible=items.filter(i=>!hide||(!i.checked&&!i.home))
+  const exportText=exporting?storeList(items,onlyRemaining):''
   async function copy() {
     const text=groups.flatMap(g=>{
       const list=items.filter(i=>i.group===g)
@@ -343,6 +348,7 @@ function ShopView({state,busy,run,onMenu,notice}: {state:Snapshot;busy:boolean;r
     <PageTitle label="Samla hela veckans inköp" title="Handlingslista" description="Bocka av, lägg till och handla tillsammans." aside={<WeekPill start={state.start}/>}/>
     {state.status!=='ready'?<Empty icon={<ShoppingBasket/>} title={state.status==='paused'?'Inga inköp planerade':'Handlingslistan väntar'} description={state.status==='paused'?'Veckan är pausad och inga ingredienser behöver handlas.':'När matsedeln är klar samlas ingredienserna automatiskt här.'}><button className="primary" onClick={onMenu}>Till matsedeln <ArrowRight size={16}/></button></Empty>:
       <><div className="shop-tools"><label className="check-label"><input type="checkbox" checked={hide} onChange={e=>setHide(e.target.checked)}/> Dölj klara varor</label><div><button className="secondary" onClick={()=>void copy()}><Copy size={17}/> Kopiera</button><button className="primary" onClick={()=>{setAmount('1');setName('');setAdding(true)}}><Plus size={19}/> Lägg till</button></div></div>
+      {items.length>0&&<button className="secondary store-export-button" onClick={()=>{setCopyStatus('');setExporting(true)}}>Handla hos Willys eller Coop</button>}
       {visible.length===0&&<Empty icon={<CircleCheck/>} title="Inga varor att visa" description="Visa klara varor eller lägg till något på listan."/>}
       <div className="shop-list">{groups.map(g=>{
         const list=visible.filter(i=>i.group===g)
@@ -352,6 +358,26 @@ function ShopView({state,busy,run,onMenu,notice}: {state:Snapshot;busy:boolean;r
           <button className="text-button" aria-label={'Ändra '+i.name} onClick={()=>{setAmount(String(i.amount));setEditing(i)}}>{fmt.format(i.amount)} {i.unit} <ChevronDown size={16}/></button>
         </div>)}</section>
       })}</div></>}
+    {exporting&&<Modal title="Exportera till butik" close={()=>setExporting(false)}>
+      <h2>Exportera till butik</h2>
+      <p>Kopiera listan och öppna butiken för att söka efter varorna.</p>
+      <label className="check-label"><input type="checkbox" checked={onlyRemaining} onChange={e=>{setOnlyRemaining(e.target.checked);setCopyStatus('')}}/> Bara varor som återstår att köpa</label>
+      <label>Lista att kopiera<textarea className="store-export-text" rows={6} readOnly value={exportText} onFocus={e=>e.target.select()}/></label>
+      {!exportText&&<p>Inga varor återstår att köpa.</p>}
+      <button className="primary" disabled={!exportText} onClick={async()=>{
+        try {
+          await navigator.clipboard.writeText(exportText)
+          setCopyStatus('Butikslistan kopierades.')
+        } catch {
+          setCopyStatus('Markera och kopiera texten i listan.')
+        }
+      }}><Copy size={17}/> Kopiera butikslistan</button>
+      {copyStatus&&<p role="status">{copyStatus}</p>}
+      <div className="store-export-links">
+        <a className="secondary" href="https://www.willys.se/" target="_blank" rel="noopener noreferrer">Öppna Willys <ArrowRight size={16}/></a>
+        <a className="secondary" href="https://www.coop.se/handla/" target="_blank" rel="noopener noreferrer">Öppna Coop <ArrowRight size={16}/></a>
+      </div>
+    </Modal>}
     {(adding||editing)&&<Modal title={adding?'Lägg till vara':'Ändra '+editing?.name} close={()=>{setAdding(false);setEditing(undefined)}}>
       <h2>{adding?'Lägg till vara':editing?.name}</h2>
       <form onSubmit={async e=>{
