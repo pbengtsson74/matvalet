@@ -19,26 +19,51 @@
   <label>Nyckel att spara i lösenordshanteraren och i GitHub Secrets
     <input id="key" type="password" readonly autocomplete="off">
   </label>
-  <h2>URI-koda databaslösenordet vid behov</h2>
-  <label>Databaslösenord <input id="password" type="password" autocomplete="off"></label>
-  <button type="button" id="encode">URI-koda lösenordet</button>
-  <label>Kodat lösenord att sätta in i anslutningssträngen
-    <input id="encoded" type="password" readonly autocomplete="off">
+  <h2>Bygg Session Pooler-anslutningen</h2>
+  <label>Serveradress från Supabase Session Pooler <input id="host" autocomplete="off"></label>
+  <label>Project Reference ID <input id="project" maxlength="24" autocomplete="off"></label>
+  <label>Databaslösenord, okodat <input id="password" type="password" autocomplete="off"></label>
+  <button type="button" id="build">Bygg och kontrollera anslutningssträngen</button>
+  <label>Anslutningssträng att spara som MATVALET_BACKUP_DSN
+    <input id="dsn" type="password" readonly autocomplete="off">
   </label>
   <p role="status"></p>
   <script>
     const field = id => document.getElementById(id)
     const status = document.querySelector('[role=status]')
-    for (const id of ['key','encoded']) field(id).addEventListener('focus',()=>field(id).select())
+    for (const id of ['key','dsn']) field(id).addEventListener('focus',()=>field(id).select())
     field('generate').addEventListener('click',()=>{
       const bytes = crypto.getRandomValues(new Uint8Array(32))
       field('key').value = btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
       status.textContent = 'Ny nyckel skapad. Klicka i fältet och kopiera med Ctrl+C.'
     })
-    field('encode').addEventListener('click',()=>{
-      field('encoded').value = encodeURIComponent(field('password').value)
-      field('password').value = ''
-      status.textContent = 'Kodat lösenord klart. Klicka i fältet och kopiera med Ctrl+C.'
+    for (const id of ['host','project','password']) field(id).addEventListener('input',()=>{
+      field('dsn').value = ''
+      status.textContent = ''
+    })
+    field('build').addEventListener('click',()=>{
+      const host = field('host').value.trim().toLowerCase()
+      const project = field('project').value.trim()
+      const password = field('password').value
+      field('dsn').value = ''
+      try {
+        if (!/^[a-z0-9-]+\.pooler\.supabase\.com$/.test(host)) throw Error('Ange endast servernamnet från Session Pooler.')
+        if (!/^[a-z0-9]{20}$/.test(project)) throw Error('Projektref ska bestå av 20 små bokstäver eller siffror.')
+        if (!password) throw Error('Ange det okodade databaslösenordet.')
+        if (/^(?:\[|<)your[-_]password(?:\]|>)$/i.test(password.trim())) throw Error('Ersätt lösenordsplatshållaren med ditt databaslösenord.')
+        if (/[\x00-\x1f\x7f]/.test(password)) throw Error('Lösenordet innehåller kontrolltecken.')
+        const encoded = encodeURIComponent(password)
+        const uri = 'postgresql://postgres.' + project + ':' + encoded + '@' + host + ':5432/postgres'
+        const parsed = new URL(uri)
+        if (parsed.hostname !== host || parsed.port !== '5432' || parsed.username !== 'postgres.' + project || decodeURIComponent(parsed.password) !== password) {
+          throw Error('Anslutningssträngen kunde inte valideras.')
+        }
+        field('password').value = ''
+        field('dsn').value = uri
+        status.textContent = 'Formatet är kontrollerat. Klicka i anslutningsfältet och kopiera med Ctrl+C. GitHub kontrollerar själva anslutningen när jobbet körs.'
+      } catch (error) {
+        status.textContent = error instanceof URIError ? 'Lösenordet kunde inte URI-kodas.' : error.message
+      }
     })
   </script>
 </body>

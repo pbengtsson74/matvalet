@@ -16,7 +16,7 @@ Om ett privat backup-repository ännu saknas:
 ## Konfigurera GitHub i Chrome
 
 1. Öppna **rätt produktionsprojekt** i [Supabase Dashboard](https://supabase.com/dashboard). Klicka **Connect → Connection String → Session pooler** och kopiera URI:n för **port 5432**, med användarnamn `postgres.<projektref>`. Använd session-läget för att hålla en exporterad ögonblicksbild öppen över hela dumpningen. [Supabase-anslutningar](https://supabase.com/docs/guides/database/connecting-to-postgres)
-2. Byt ut lösenordsplatshållaren mot projektets befintliga databaslösenord. Om det innehåller specialtecken, URI-koda bara lösenordsdelen. Du kan spara [den lokala hjälpsidan](tools/backup-key.html) via GitHubs **Download raw file** och öppna filen i Chrome, vid behov offline. Använd dess lösenordsfält och kopiera det kodade resultatet. Kontrollera att URI:ns projektref motsvarar produktion.
+2. Spara [den lokala hjälpsidan](tools/backup-key.html) via GitHubs **Download raw file** och öppna filen i Chrome. Under **Bygg Session Pooler-anslutningen**, ange bara servernamnet från Supabase, projektets **Project Reference ID** och det **okodade** databaslösenordet. Välj **Bygg och kontrollera anslutningssträngen** och kopiera hela resultatet med Ctrl+C. Hjälpsidan arbetar lokalt utan nätverksanrop och kodar lösenordet en gång. Den verifierar URI-formatet. GitHub verifierar anslutningen när jobbet körs.
 3. I **det privata backup-repositoryt**, öppna **Settings → Secrets and variables → Actions → Secrets → New repository secret**. Sätt **Name** till `MATVALET_BACKUP_DSN`. Klistra in hela URI:n i **Secret** och välj **Add secret**. Anslutningen använder TLS med verifierat värdnamn och systemets CA. Om det misslyckas avbryts körningen. Bevara verifieringen vid felsökning.
 4. I den sparade hjälpsidan, välj **Skapa ny krypteringsnyckel**. Spara värdet i din lösenordshanterare innan du fortsätter. Skapa ett andra repository-hemligt värde med namnet `MATVALET_BACKUP_KEY` och klistra in den nya nyckeln. Nyckeln består av 32 slumpbyte kodade som 43 base64url-tecken. Använd en separat nyckel för den här backupen och spara den skild från backupfilen. Stäng hjälpsidan efteråt.
 5. Under samma **Actions**-inställningar, öppna **Variables → New repository variable**. Sätt **Name** till `MATVALET_BACKUP_PROJECT_REF` och **Value** till produktionens 20 tecken långa Project Reference ID. Referensen är offentlig. Arbetsflödet jämför den med pooler-användarnamnet.
@@ -27,6 +27,24 @@ Om ett privat backup-repository ännu saknas:
 2. Öppna körningen och kontrollera att den är **Success** och att **Summary** innehåller **Verifierad backup för fd0ee14** samt SHA-256 för den krypterade filen. Ladda ned ZIP-filen under **Artifacts** på Chromebook. Öppna ZIP-filen i appen **Filer** och kopiera `production.dump.gpg` till en privat plats. Behåll nyckeln i lösenordshanteraren. Själva ZIP-filen och GPG-filen innehåller samma krypterade arkiv.
 3. Bekräfta körningens länk och att du sparat den krypterade filen och nyckeln separat. Dela inte artefakten, lösenordet, URI:n, nyckeln eller en okrypterad dump.
 4. När filen finns i privat förvar, använd papperskorgen vid artefakten på körningssidan, eller låt den förfalla efter ett dygn. Ta bort `MATVALET_BACKUP_DSN` och `MATVALET_BACKUP_KEY` under **Settings → Secrets and variables → Actions → Secrets**. Ta vid behov bort även projektvariabeln. Behåll kopian av nyckeln i lösenordshanteraren så länge backupen finns.
+
+## Felsökning utan känsliga loggar
+
+| Kod | Kontroll |
+| --- | --- |
+| DB01 | `MATVALET_BACKUP_DSN` saknas eller är tom. Kontrollera repositoryts **Actions Secrets**. |
+| DB02 | `MATVALET_BACKUP_PROJECT_REF` saknas eller är ogiltig. Kontrollera repositoryts **Actions Variables**. Referensen ska ha 20 små bokstäver eller siffror. |
+| DB03 | URI-formatet är fel. Använd hjälpsidan och kopiera hela resultatet, inklusive `postgresql://` och `/postgres`. |
+| DB04 | Serveradressen är fel. Ange endast värdnamnet från Supabase Session Pooler i hjälpsidan. |
+| DB05 | Porten saknas eller är fel. Session Pooler för backup använder 5432. |
+| DB06 | Användarnamnet saknas eller har fel format. Hjälpsidan bygger `postgres.<projektref>`. |
+| DB07 | Projektref i användarnamnet skiljer sig från Actions-variabeln. Använd samma produktionsprojekt i båda. |
+| DB08 | Lösenordsdelen saknas. Bygg en ny URI med det okodade databaslösenordet. |
+| DB09 | En lösenordsplatshållare finns kvar. Använd databasens faktiska lösenord. |
+| DB10 | Lösenordet är ogiltigt URI-kodat. Mata in det okodade lösenordet i hjälpsidan. |
+| DB11 | Formatkontrollerna godkändes men databasanslutningen misslyckades. Kontrollera lösenord, projektstatus och nätverks- eller TLS-åtkomst. TLS ska fortsatt verifieras. |
+
+Loggen visar endast kod och felbeskrivning. Ofullständig export eller misslyckad verifiering har egna fel och laddar aldrig upp en artefakt som godkänd backup.
 
 ## Vad körningen verifierar
 

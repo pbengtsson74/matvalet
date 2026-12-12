@@ -27,27 +27,61 @@ class BackupError(Exception):
 
 
 def pooler_options(dsn, project):
+    dsn, project = dsn.strip(), project.strip()
+    if not dsn:
+        raise BackupError('DB01: Anslutningssträngen saknas. Kontrollera MATVALET_BACKUP_DSN under Actions Secrets.')
+    if not project or not re.fullmatch(r'[a-z0-9]{20}', project):
+        raise BackupError('DB02: Projektvariabeln saknas eller är ogiltig. Ange 20 små bokstäver eller siffror i MATVALET_BACKUP_PROJECT_REF under Actions Variables.')
+
+    # Inspect the authority without printing it. urlsplit rejects an unescaped
+    # placeholder with square brackets before it can classify the password.
+    scheme, separator, remainder = dsn.partition('://')
+    if not separator or scheme.lower() not in ('postgres', 'postgresql'):
+        raise BackupError('DB03: Fel URI-format. Kopiera Session Pooler som en PostgreSQL-URI.')
+    authority = re.split(r'[/#?]', remainder, maxsplit=1)[0]
+    userinfo, at, _ = authority.rpartition('@')
+    _, colon, raw_password = userinfo.partition(':')
+    decoded_probe = unquote(raw_password).strip().lower() if at and colon else ''
+    if decoded_probe in ('[your-password]', '[your_password]', '<your-password>', '<your_password>'):
+        raise BackupError('DB09: Lösenordsplatshållaren finns kvar. Ersätt den med det URI-kodade databaslösenordet.')
+    if at and colon and (authority.count('@') > 1 or any(c in raw_password for c in '[]')):
+        raise BackupError('DB10: Ogiltig lösenordskodning. Bygg URI:n med det okodade lösenordet i den lokala hjälpsidan.')
+    if any(ord(c) < 33 or ord(c) == 127 for c in dsn):
+        raise BackupError('DB03: Fel URI-format. Ta bort radbrytningar och använd URI-kodning för blanksteg i lösenordet.')
     try:
         uri = urlsplit(dsn)
-        hostname = uri.hostname or ''
-        if (
-            uri.scheme not in ('postgresql', 'postgres')
-            or not re.fullmatch(r'[a-z0-9]{20}', project)
-            or not re.fullmatch(r'[a-z0-9-]+\.pooler\.supabase\.com', hostname)
-            or uri.port != 5432
-            or uri.path != '/postgres'
-            or uri.fragment
-            or unquote(uri.username or '') != 'postgres.' + project
-            or not uri.password
-        ):
-            raise ValueError()
+    except ValueError:
+        raise BackupError('DB03: Fel URI-format. Kopiera hela Session Pooler-URI:n utan citattecken.') from None
+
+    hostname = uri.hostname or ''
+    if not re.fullmatch(r'[a-z0-9-]+\.pooler\.supabase\.com', hostname):
+        raise BackupError('DB04: Fel serveradress. Använd Supabases värdnamn för Session Pooler.')
+    try:
+        port = uri.port
+    except ValueError:
+        port = None
+    if port != 5432:
+        raise BackupError('DB05: Fel eller saknad port. Session Pooler ska använda port 5432.')
+    if uri.path != '/postgres' or uri.fragment:
+        raise BackupError('DB03: Fel URI-format. Databassökvägen ska vara /postgres och URI:n får inte ha ett fragment.')
+    try:
+        username = unquote(uri.username or '', errors='strict')
+    except UnicodeError:
+        username = ''
+    if not re.fullmatch(r'postgres\.[a-z0-9]{20}', username):
+        raise BackupError('DB06: Fel eller saknat användarnamn. Använd postgres. följt av projektets 20 tecken långa referens.')
+    if username != 'postgres.' + project:
+        raise BackupError('DB07: Projektref i användarnamnet matchar inte MATVALET_BACKUP_PROJECT_REF.')
+    if not uri.password:
+        raise BackupError('DB08: Lösenordet saknas i anslutningssträngen.')
+    if not re.fullmatch(r"(?:[A-Za-z0-9._~!$&'()*+,;=:\-]|%[0-9A-Fa-f]{2})+", uri.password):
+        raise BackupError('DB10: Ogiltig lösenordskodning. Bygg URI:n med det okodade lösenordet i den lokala hjälpsidan.')
+    try:
         password = unquote(uri.password, errors='strict')
-        if not password or password in ('[YOUR-PASSWORD]', '[YOUR_PASSWORD]') or any(
-            ord(char) < 32 for char in password
-        ):
+        if any(ord(char) < 32 or ord(char) == 127 for char in password):
             raise ValueError()
-    except (ValueError, UnicodeError):
-        raise BackupError('Kontrollera projektref, lösenord och Session Pooler på port 5432.') from None
+    except (UnicodeError, ValueError):
+        raise BackupError('DB10: Ogiltig lösenordskodning. Bygg URI:n med det okodade lösenordet i den lokala hjälpsidan.') from None
     return {
         'PGHOST': hostname,
         'PGPORT': '5432',
@@ -80,6 +114,14 @@ def run_silent(argv, *, env=None, stdin=None, stdout=subprocess.DEVNULL, input_d
 
 
 def snapshot_inventory(session):
+    try:
+        session.stdin.write('SELECT 1;\n')
+        session.stdin.flush()
+        connected = session.stdout.readline().strip() == '1'
+    except (OSError, UnicodeError):
+        connected = False
+    if not connected:
+        raise BackupError('DB11: Databasanslutningen misslyckades. Kontrollera databaslösenord, projektstatus och nätverks- eller TLS-åtkomst för Session Pooler.')
     sql = r'''
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL quote_all_identifiers=on;
@@ -100,7 +142,7 @@ SELECT 'inventory-end';
     snapshot = session.stdout.readline().strip()
     version = session.stdout.readline().strip()
     if not re.fullmatch(r'[0-9A-Fa-f-]{8,64}', snapshot) or not version.isdecimal():
-        raise BackupError('Anslutning eller konsekvent databasögonblicksbild kunde inte verifieras.')
+        raise BackupError('Anslutningen lyckades men en konsekvent databasögonblicksbild kunde inte verifieras.')
     if int(version) // 10000 > 18:
         raise BackupError('Databasen kräver en nyare pg_dump-klient.')
     inventory = {}
@@ -128,7 +170,10 @@ def dump_database(dump, pg):
                 run_silent(args, env=env, stdout=archive)
             return inventory
         finally:
-            session.stdin.close()
+            try:
+                session.stdin.close()
+            except OSError:
+                pass
             try:
                 session.wait(timeout=10)
             except subprocess.TimeoutExpired:
