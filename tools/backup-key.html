@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+  <title>Matvalet · Lokal backupnyckel</title>
+  <style>
+    body { font: 16px system-ui; max-width: 39rem; margin: 2rem auto; padding: 1rem; }
+    label { display: block; margin-top: 1rem; }
+    input { display: block; width: 100%; margin-bottom: .7rem; }
+    button { font: inherit; margin: .4rem 0; }
+  </style>
+</head>
+<body>
+  <h1>Matvalet · Lokal backupnyckel</h1>
+  <p>Spara och öppna filen lokalt i Chrome. Den kan användas helt offline och sparar inga uppgifter mellan besök.</p>
+  <button type="button" id="generate">Skapa ny krypteringsnyckel</button>
+  <label>Nyckel att spara i lösenordshanteraren och i GitHub Secrets
+    <input id="key" type="password" readonly autocomplete="off">
+  </label>
+  <h2>URI-koda databaslösenordet vid behov</h2>
+  <label>Databaslösenord <input id="password" type="password" autocomplete="off"></label>
+  <button type="button" id="encode">URI-koda lösenordet</button>
+  <label>Kodat lösenord att sätta in i anslutningssträngen
+    <input id="encoded" type="password" readonly autocomplete="off">
+  </label>
+  <p role="status"></p>
+  <script>
+    const field = id => document.getElementById(id)
+    const status = document.querySelector('[role=status]')
+    for (const id of ['key','encoded']) field(id).addEventListener('focus',()=>field(id).select())
+    field('generate').addEventListener('click',()=>{
+      const bytes = crypto.getRandomValues(new Uint8Array(32))
+      field('key').value = btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+      status.textContent = 'Ny nyckel skapad. Klicka i fältet och kopiera med Ctrl+C.'
+    })
+    field('encode').addEventListener('click',()=>{
+      field('encoded').value = encodeURIComponent(field('password').value)
+      field('password').value = ''
+      status.textContent = 'Kodat lösenord klart. Klicka i fältet och kopiera med Ctrl+C.'
+    })
+  </script>
+</body>
+</html>

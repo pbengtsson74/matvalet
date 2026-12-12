@@ -1,0 +1,238 @@
+"""Create and verify an encrypted logical backup without logging database output."""
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from urllib.parse import unquote, urlsplit
+
+POSTGRES = 'postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35'
+REQUIRED = {
+    '"auth"."users"', '"auth"."identities"', '"auth"."sessions"',
+    '"public"."families"', '"public"."members"', '"public"."weeks"', '"public"."votes"',
+    '"public"."ballots"', '"public"."proposals"', '"public"."recipes"',
+    '"public"."ingredients"', '"public"."meals"', '"public"."shopping"',
+}
+COPY_HEADER = re.compile(rb'^COPY ("(?:[^"]|"")+"\."(?:[^"]|"")+") \(.*\) FROM stdin;\n$')
+DDL_HEADER = re.compile(rb'^CREATE (?:UNLOGGED )?TABLE ("(?:[^"]|"")+"\."(?:[^"]|"")+") \(')
+
+
+
+class BackupError(Exception):
+    pass
+
+
+def pooler_options(dsn, project):
+    try:
+        uri = urlsplit(dsn)
+        hostname = uri.hostname or ''
+        if (
+            uri.scheme not in ('postgresql', 'postgres')
+            or not re.fullmatch(r'[a-z0-9]{20}', project)
+            or not re.fullmatch(r'[a-z0-9-]+\.pooler\.supabase\.com', hostname)
+            or uri.port != 5432
+            or uri.path != '/postgres'
+            or uri.fragment
+            or unquote(uri.username or '') != 'postgres.' + project
+            or not uri.password
+        ):
+            raise ValueError()
+        password = unquote(uri.password, errors='strict')
+        if not password or password in ('[YOUR-PASSWORD]', '[YOUR_PASSWORD]') or any(
+            ord(char) < 32 for char in password
+        ):
+            raise ValueError()
+    except (ValueError, UnicodeError):
+        raise BackupError('Kontrollera projektref, lösenord och Session Pooler på port 5432.') from None
+    return {
+        'PGHOST': hostname,
+        'PGPORT': '5432',
+        'PGDATABASE': 'postgres',
+        'PGUSER': 'postgres.' + project,
+        'PGPASSWORD': password,
+        'PGSSLMODE': 'verify-full',
+        'PGSSLROOTCERT': 'system',
+        'PGCONNECT_TIMEOUT': '15',
+        'PGOPTIONS': '-c statement_timeout=480000 -c idle_in_transaction_session_timeout=540000',
+    }
+
+
+def pg_tool(*args, pg=None, network=True):
+    env = {'PATH': os.environ['PATH']}
+    options = []
+    for key, value in (pg or {}).items():
+        env[key] = value
+        options.extend(['--env', key])
+    return [
+        'docker', 'run', '--rm', '--pull=never', '-i', '--network', 'host' if network else 'none',
+        '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only',
+        *options, POSTGRES, *args,
+    ], env
+
+
+def run_silent(argv, *, env=None, stdin=None, stdout=subprocess.DEVNULL, input_data=None):
+    return subprocess.run(argv, env=env, stdin=stdin, stdout=stdout, stderr=subprocess.DEVNULL,
+                          input=input_data, check=True, timeout=600)
+
+
+def snapshot_inventory(session):
+    sql = r'''
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL quote_all_identifiers=on;
+SET LOCAL search_path=pg_catalog;
+SELECT pg_export_snapshot();
+SELECT current_setting('server_version_num');
+SELECT format(
+  'SELECT json_build_array(%L,count(*)) FROM ONLY %I.%I',
+  format('%I.%I',n.nspname,c.relname),n.nspname,c.relname)
+FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname IN ('auth','public') AND c.relkind='r'
+ORDER BY n.nspname,c.relname
+\gexec
+SELECT 'inventory-end';
+'''
+    session.stdin.write(sql)
+    session.stdin.flush()
+    snapshot = session.stdout.readline().strip()
+    version = session.stdout.readline().strip()
+    if not re.fullmatch(r'[0-9A-Fa-f-]{8,64}', snapshot) or not version.isdecimal():
+        raise BackupError('Anslutning eller konsekvent databasögonblicksbild kunde inte verifieras.')
+    if int(version) // 10000 > 18:
+        raise BackupError('Databasen kräver en nyare pg_dump-klient.')
+    inventory = {}
+    for line in session.stdout:
+        if line.strip() == 'inventory-end':
+            if not REQUIRED <= inventory.keys():
+                raise BackupError('Obligatoriska auth- eller apptabeller saknas i källdatabasen.')
+            return snapshot, inventory
+        table, count = json.loads(line)
+        inventory[table] = count
+    raise BackupError('Databasens tabellinventering blev ofullständig.')
+
+
+def dump_database(dump, pg):
+    args, env = pg_tool('psql', '-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1', pg=pg)
+    with subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True) as session:
+        try:
+            snapshot, inventory = snapshot_inventory(session)
+            args, env = pg_tool(
+                'pg_dump', '-w', '--format=custom', '--quote-all-identifiers',
+                '--schema=auth', '--schema=public', '--snapshot=' + snapshot, pg=pg,
+            )
+            with dump.open('xb') as archive:
+                run_silent(args, env=env, stdout=archive)
+            return inventory
+        finally:
+            session.stdin.close()
+            try:
+                session.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                session.kill()
+
+
+def verify_dump(archive, inventory):
+    counts = Counter()
+    schema_tables = set()
+    table = None
+    args, env = pg_tool('pg_restore', '--exit-on-error', '--file=-', network=False)
+    with archive.open('rb') as dump, subprocess.Popen(
+        args, env=env, stdin=dump, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    ) as reader:
+        try:
+            for line in reader.stdout:
+                if table is not None:
+                    if line == b'\\.\n':
+                        table = None
+                    else:
+                        counts[table] += 1
+                    continue
+                schema = DDL_HEADER.match(line)
+                if schema:
+                    schema_tables.add(schema[1].decode())
+                header = COPY_HEADER.fullmatch(line)
+                if header:
+                    table = header[1].decode()
+                    if table in counts:
+                        raise BackupError('Flera datasektioner hittades för en tabell.')
+                    counts[table] = 0
+            if reader.wait(timeout=10) or table is not None or dict(counts) != inventory or not inventory.keys() <= schema_tables:
+                raise BackupError('Arkivets läsbarhet, tabellista eller radantal kunde inte verifieras.')
+        finally:
+            if reader.poll() is None:
+                reader.kill()
+
+
+def hash_file(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def gpg(home, key, *args):
+    run_silent([
+        'gpg', '--no-options', '--homedir', str(home), '--batch', '--no-tty', '--quiet',
+        '--no-symkey-cache', '--pinentry-mode', 'loopback', '--passphrase-fd', '0', *map(str, args),
+    ], input_data=key + b'\n')
+
+
+def backup(output, pg, key):
+    # Plaintext never enters the workspace, a runner artifact, or persistent disk.
+    with tempfile.TemporaryDirectory(prefix='matvalet-', dir='/dev/shm') as temporary:
+        root = Path(temporary)
+        home = root / 'gpg'
+        home.mkdir(mode=0o700)
+        dump, restored = root / 'original.dump', root / 'verified.dump'
+        encrypted = root / 'production.dump.gpg'
+        print('Skapar en konsekvent logisk backup.', flush=True)
+        inventory = dump_database(dump, pg)
+        print('Kontrollerar fullständig dekryptering och samtliga radantal.', flush=True)
+        gpg(home, key, '--symmetric', '--cipher-algo', 'AES256', '--compress-algo', 'none',
+            '--s2k-mode', '3', '--s2k-digest-algo', 'SHA256', '--s2k-count', '65011712',
+            '--output', encrypted, dump)
+        gpg(home, key, '--decrypt', '--output', restored, encrypted)
+        if hash_file(dump) != hash_file(restored):
+            raise BackupError('Dekrypterad backup matchar inte originalet.')
+        verify_dump(restored, inventory)
+        output.parent.mkdir(mode=0o700)
+        with encrypted.open('rb') as source, output.open('xb') as target:
+            while chunk := source.read(1024 * 1024):
+                target.write(chunk)
+        return hash_file(output)
+
+
+def main():
+    os.umask(0o077)
+    if sys.argv[1:] == ['--prepare']:
+        run_silent(['docker', 'pull', POSTGRES])
+        return
+    if sys.argv[1:]:
+        raise BackupError('Ogiltigt kommando.')
+    dsn = os.environ.pop('MATVALET_BACKUP_DSN', '')
+    key = os.environ.pop('MATVALET_BACKUP_KEY', '')
+    project = os.environ.pop('MATVALET_BACKUP_PROJECT_REF', '')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{43}', key):
+        raise BackupError('Använd en separat nyckel genererad från 32 slumpbyte.')
+    pg = pooler_options(dsn, project)
+    output = Path(os.environ['RUNNER_TEMP']) / 'matvalet-encrypted' / 'production.dump.gpg'
+    digest = backup(output, pg, key.encode('ascii'))
+    with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as summary:
+        summary.write('## Verifierad backup för fd0ee14\n\n'
+                      'Dekryptering, full arkivläsning och jämförelse av tabeller och radantal godkända.\n\n'
+                      f'SHA-256 (krypterad fil) `{digest}`\n')
+    print('Krypterad backup verifierad. Klar att ladda upp.')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except BackupError as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)
+    except Exception:
+        # Never render an exception that may include DSN, SQL, output or runner state.
+        print('Backupen avbröts. Kontrollera anslutning, rättigheter och runnerkapacitet. Ingen backup är godkänd.', file=sys.stderr)
+        sys.exit(1)

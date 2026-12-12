@@ -1,0 +1,48 @@
+# Produktionsbackup före Bengtssons Matval v1.0.0
+
+Releasecommit är `fd0ee14dafc05c65595fc299a4898b7585f9ba44`. Förberedelserna finns separat från releasekoden. Kravet före merge är en lyckad verifiering, nedladdad krypterad backup och en separat sparad dekrypteringsnyckel.
+
+## Lägg arbetsflödet i ett privat repository från Chromebook
+
+GitHub kräver att ett manuellt arbetsflöde finns på repositoryts standardgren. Använd därför ett separat **privat** repository, exempelvis `matvalet-db-backup`. Arbetsflödet avbryter om det startas från en publik repo eller annan gren. Appens `main`, utvecklingsgren och releasecommit påverkas inte. Ett kort GitHub-hostat Linux-jobb och en artefakt som sparas i ett dygn ryms inom GitHub Free förutsatt ledig inkluderad kvot. Lämna extra betald förbrukning avstängd. [Manuella arbetsflöden](https://docs.github.com/en/actions/managing-workflow-runs/manually-running-a-workflow) · [GitHub Actions-kvoter](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions)
+
+Om ett privat backup-repository ännu saknas:
+
+1. Öppna [GitHub New](https://github.com/new), välj eget konto, namnet `matvalet-db-backup`, **Private**, och välj att lägga till en README så att `main` skapas.
+2. I det nya repositoryt, välj **Add file → Create new file**. Skriv sökvägen `scripts/production-backup.py` i namnfältet. Kopiera filen [production-backup.py](scripts/production-backup.py) från ops-grenen via **Raw**, klistra in och välj **Commit changes** direkt till `main`.
+3. Gör samma sak för `.github/workflows/production-backup.yml` med filen [production-backup.yml](.github/workflows/production-backup.yml). Kopiera filerna ordagrant. De innehåller inga hemligheter.
+4. Kontrollera att repositoryt fortfarande visar **Private** och att standardgrenen bara innehåller förväntade filer. Kontrollera på kontots GitHub-sida för **Billing and licensing** att Actions-kvoten räcker och att en betald budget för extra användning är avstängd.
+
+## Konfigurera GitHub i Chrome
+
+1. Öppna **rätt produktionsprojekt** i [Supabase Dashboard](https://supabase.com/dashboard). Klicka **Connect → Connection String → Session pooler** och kopiera URI:n för **port 5432**, med användarnamn `postgres.<projektref>`. Använd session-läget för att hålla en exporterad ögonblicksbild öppen över hela dumpningen. [Supabase-anslutningar](https://supabase.com/docs/guides/database/connecting-to-postgres)
+2. Byt ut lösenordsplatshållaren mot projektets befintliga databaslösenord. Om det innehåller specialtecken, URI-koda bara lösenordsdelen. Du kan spara [den lokala hjälpsidan](tools/backup-key.html) via GitHubs **Download raw file** och öppna filen i Chrome, vid behov offline. Använd dess lösenordsfält och kopiera det kodade resultatet. Kontrollera att URI:ns projektref motsvarar produktion.
+3. I **det privata backup-repositoryt**, öppna **Settings → Secrets and variables → Actions → Secrets → New repository secret**. Sätt **Name** till `MATVALET_BACKUP_DSN`. Klistra in hela URI:n i **Secret** och välj **Add secret**. Anslutningen använder TLS med verifierat värdnamn och systemets CA. Om det misslyckas avbryts körningen. Bevara verifieringen vid felsökning.
+4. I den sparade hjälpsidan, välj **Skapa ny krypteringsnyckel**. Spara värdet i din lösenordshanterare innan du fortsätter. Skapa ett andra repository-hemligt värde med namnet `MATVALET_BACKUP_KEY` och klistra in den nya nyckeln. Nyckeln består av 32 slumpbyte kodade som 43 base64url-tecken. Använd en separat nyckel för den här backupen och spara den skild från backupfilen. Stäng hjälpsidan efteråt.
+5. Under samma **Actions**-inställningar, öppna **Variables → New repository variable**. Sätt **Name** till `MATVALET_BACKUP_PROJECT_REF` och **Value** till produktionens 20 tecken långa Project Reference ID. Referensen är offentlig. Arbetsflödet jämför den med pooler-användarnamnet.
+
+## Kör, ladda ned och städa
+
+1. Öppna repositoryts **Actions → Säkerhetskopiera Matvalet v1.0.0 → Run workflow**. Välj standardgrenen och **Run workflow**. Kör utan felsökningsloggning. Verifieringsfel måste utredas innan nästa releaseåtgärd.
+2. Öppna körningen och kontrollera att den är **Success** och att **Summary** innehåller **Verifierad backup för fd0ee14** samt SHA-256 för den krypterade filen. Ladda ned ZIP-filen under **Artifacts** på Chromebook. Öppna ZIP-filen i appen **Filer** och kopiera `production.dump.gpg` till en privat plats. Behåll nyckeln i lösenordshanteraren. Själva ZIP-filen och GPG-filen innehåller samma krypterade arkiv.
+3. Bekräfta körningens länk och att du sparat den krypterade filen och nyckeln separat. Dela inte artefakten, lösenordet, URI:n, nyckeln eller en okrypterad dump.
+4. När filen finns i privat förvar, använd papperskorgen vid artefakten på körningssidan, eller låt den förfalla efter ett dygn. Ta bort `MATVALET_BACKUP_DSN` och `MATVALET_BACKUP_KEY` under **Settings → Secrets and variables → Actions → Secrets**. Ta vid behov bort även projektvariabeln. Behåll kopian av nyckeln i lösenordshanteraren så länge backupen finns.
+
+## Vad körningen verifierar
+
+PostgreSQL-klienten är låst till den officiella Dockerbilden med `pg_dump` 18.7. Serverversionen kontrolleras före dump. `pg_dump` tar ett custom-format-arkiv från samma skrivskyddade, repeterbara ögonblicksbild som används till tabell- och radinventeringen. Exporten omfattar schema, sekvenser, ACL, RLS-definitioner och data i `auth` och `public`. Obligatoriska auth- och Matvalet-tabeller måste finnas. GnuPG krypterar med AES-256 och integritetsskydd. Körningen dekrypterar, kontrollerar att filerna matchar byte för byte, läser hela arkivet med `pg_restore` och jämför tabeller och radantal per tabell. Endast den verifierade krypterade filen laddas upp. Klartext ligger i runnerns privata minnesbaserade temporärkatalog och kommandoresultat som kan innehålla hemligheter eller data går inte till Actions-loggen.
+
+## Återställning och avgränsning
+
+Gör en provåterställning i en separat, privat miljö innan återställning mot produktion övervägs. Logga aldrig in med produktionskonton i en öppen testmiljö. Säkerhetskopiera den databas som ska ersättas före ändring. En behörig operatör kan på en betrodd dator göra följande utan att skicka nyckeln som kommandoradsargument:
+
+```sh
+umask 077
+sha256sum production.dump.gpg
+gpg --output production.dump --decrypt production.dump.gpg
+pg_restore --list production.dump
+```
+
+Jämför hashvärdet med run-summary. För en isolerad teknisk provåterställning, förbered en tom och kompatibel PostgreSQL-miljö med nödvändiga Supabase-roller och tillägg. Återställ t.ex. med `pg_restore --exit-on-error --single-transaction --dbname='<isolerat testmål>' production.dump`, med anslutningshemligheten separat i ett betrott lokalt autentiseringslager. Kontrollera tabeller, radantal, sekvenser, RLS/behörigheter, auth-konton och Matvalets historik. Radera klartexten när provet är avslutat.
+
+Ett nytt Supabase-projekt har redan hanterade `auth`-objekt. Gör en granskad selektiv återställning med arkivets innehållslista, kompatibla ägare och behörigheter samt Supabases migrationsanvisningar. Kör aldrig en generell `--clean` mot den befintliga produktionen. Databasroller och globala inställningar, Storage-buckets och deras filer, Edge Functions, projekt- och Auth-inställningar, JWT-/API-nycklar, Edge Secrets, Vault, Cron/pg_net, Realtime-publikationer och eventuella andra scheman kräver separat dokumentation eller export. Webhooks, schemaläggning och tidigare auth-sessioner ska bedömas separat innan de återaktiveras. [Supabase backup och återställning](https://supabase.com/docs/guides/platform/backups) · [Projektmigrering](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)
