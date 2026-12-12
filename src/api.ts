@@ -1,4 +1,4 @@
-import { previewHome, previewIsAdmin, previewViewerActive, previewPendingInvites, previewHouseholdCommand, type PendingInvite } from './households-preview'
+import { previewHome, previewIsAdmin, previewViewerActive, previewPendingInvites, previewHouseholdCommand, type PendingInvite, type InvitationDetails } from './households-preview'
 import { createClient } from '@supabase/supabase-js'
 import { isPreview, scheduleKey, householdSuffix, previewHousehold, storagePrefix } from './runtime'
 import { dateAt, decide, defaults, emptyPreferences, groceries, mondayOf, weekAt, type Ingredient, type Item, type Meal, type Preferences, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
@@ -44,7 +44,7 @@ interface Example {
   settings: Settings; preferences: Preferences; weeks: Record<string,ExampleWeek>; next: number
   ratings: Record<string,string>; name: string; pauses: string[]; prices?: PriceBook; favorites?:Record<string,string[]>; guestPreferences?:Preferences
 }
-export interface CommandResult {token?:string; inviteId?:string; changed?:number; firstChanged?:string|null; lockedWeeks?:string[]}
+export interface CommandResult {invitation?:InvitationDetails; token?:string; inviteId?:string; changed?:number; firstChanged?:string|null; lockedWeeks?:string[]}
 
 const dayKey = (start:string,offset:number) => dateAt(start,offset).toISOString().slice(0,10)
 const emptyExample = ():Example => ({settings:defaults,preferences:emptyPreferences,weeks:{},next:0,ratings:{},name:'Du',pauses:[]})

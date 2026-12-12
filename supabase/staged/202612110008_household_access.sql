@@ -47,15 +47,19 @@ declare uid uuid:=auth.uid(); m public.members; invitation public.mat_household_
 begin
  if uid is null then raise exception 'Logga in för att fortsätta.'; end if;
  if action in ('create','join','invite') then raise exception 'Använd en personlig hushållsinbjudan.'; end if;
- if action='acceptHouseholdInvite' then
+ if action in ('inspectHouseholdInvite','acceptHouseholdInvite') then
   token:=data->>'token';
   if coalesce(token,'') !~ '^[a-f0-9]{48}$' then raise exception 'Inbjudan är ogiltig eller har gått ut.'; end if;
-  perform pg_advisory_xact_lock(hashtextextended(uid::text,0));
+  if action='acceptHouseholdInvite' then perform pg_advisory_xact_lock(hashtextextended(uid::text,0)); end if;
   if exists(select 1 from public.members where user_id=uid) then raise exception 'Du tillhör redan ett hushåll.'; end if;
   select lower(btrim(email)) into email_address from auth.users where id=uid and email_confirmed_at is not null;
   select * into invitation from public.mat_household_invites i where i.token_hash=extensions.digest(token,'sha256')
     and i.email=email_address and i.expires>clock_timestamp() and i.used is null and i.revoked is null;
   if not found then raise exception 'Inbjudan gäller inte det här kontot eller är inte längre aktiv.'; end if;
+  if action='inspectHouseholdInvite' then
+   return jsonb_build_object('invitation',jsonb_build_object('kind',invitation.kind,'email',invitation.email,'family',
+    (select name from public.families where id=invitation.family)));
+  end if;
   if invitation.kind='household' then
    -- All household creation paths use the same lock before seat and count checks.
    perform pg_advisory_xact_lock(180025);

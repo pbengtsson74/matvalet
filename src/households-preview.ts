@@ -18,7 +18,7 @@ function read():Registry {
   try {return saved?JSON.parse(saved) as Registry:seed()} catch {return seed()}
 }
 function save(value:Registry) {localStorage.setItem(registryKey,JSON.stringify(value))}
-const live=(invite:DemoInvite)=>!invite.used&&Date.parse(invite.expires)>Date.now()
+const live=(invite:DemoInvite)=>(invite.kind==='member'||invite.kind==='household')&&!invite.used&&Date.parse(invite.expires)>Date.now()
 
 export function previewHome() {return read().homes[previewHousehold]}
 export function previewViewerActive() {
@@ -82,14 +82,19 @@ export async function previewHouseholdCommand(action:string,data:Record<string,u
   })
 }
 
-export function previewInvitationKind(token:string){
-  return read().invites.find(invite=>invite.token===token&&live(invite))?.kind
+export interface InvitationDetails {kind:PendingInvite['kind'];email:string;family:string}
+
+export function previewInvitation(token:string):InvitationDetails|undefined {
+  const state=read()
+  const invite=state.invites.find(invite=>invite.token===token&&live(invite))
+  const home=invite&&state.homes[invite.household]
+  if(invite&&home) return {kind:invite.kind,email:invite.email,family:home.name}
 }
 
-export async function acceptPreviewInvite(token:string,email:string,name:string,family:string) {
+export async function acceptPreviewInvite(token:string,name:string,family:string) {
   return transact(state=>{
-    const invite=state.invites.find(i=>i.token===token&&i.email===email.trim().toLowerCase()&&live(i))
-    if(!invite) throw new Error('Inbjudan gäller inte det här testkontot eller är inte längre aktiv.')
+    const invite=state.invites.find(i=>i.token===token&&live(i)&&state.homes[i.household])
+    if(!invite) throw new Error('Inbjudan är ogiltig eller har gått ut.')
     if(!name.trim()||name.trim().length>40) throw new Error('Ange ett visningsnamn med 1–40 tecken.')
     let household=invite.household
     if(invite.kind==='member'){
@@ -99,9 +104,9 @@ export async function acceptPreviewInvite(token:string,email:string,name:string,
       home.guest={id,name:name.trim(),email:invite.email}
       sessionStorage.setItem(viewerKey,JSON.stringify({household,id}))
     } else {
-      household=Object.keys(state.homes).length+1
-      if(household>10) throw new Error('Matvalet har nått gränsen på tio hushåll.')
+      if(Object.keys(state.homes).length>=10) throw new Error('Matvalet har nått gränsen på tio hushåll.')
       if(!family.trim()||family.trim().length>50) throw new Error('Ange ett hushållsnamn med 1–50 tecken.')
+      household=Math.max(...Object.keys(state.homes).map(Number))+1
       const id=crypto.randomUUID()
       state.homes[household]={name:family.trim(),admin:name.trim(),adminId:id}
       sessionStorage.setItem(viewerKey,JSON.stringify({household,id}))

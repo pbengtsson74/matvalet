@@ -9,7 +9,7 @@ import { listsokList, storeList } from './store-export'
 import { Notifications, disconnectPush, dispatchReady, canPlan } from './notifications'
 import { dishGroupOf, planningCatalog, RecipeSelectionError, type SelectionShortage } from './catalog/planner'
 import { allergenReview, sources } from './catalog/catalog'
-import { acceptPreviewInvite, dropPreviewViewer, previewHome, previewInvitationKind } from './households-preview'
+import { acceptPreviewInvite, dropPreviewViewer, previewHome, previewInvitation, type InvitationDetails } from './households-preview'
 import { isPreview, storagePrefix } from './runtime'
 import './style.css'
 
@@ -26,7 +26,6 @@ const themeModes = ['system','light','dark'] as const
 type Theme = typeof themeModes[number]
 const legacyOnboarding=import.meta.env.DEV&&import.meta.env.VITE_OPEN_SIGNUP==='true'
 const invitationCode=(value:string)=>value.trim().match(/(?:^|[#&]invite=)([a-f0-9]{48})(?:&|$)/i)?.[1]?.toLowerCase()
-const invitationKind=(value:string)=>value.match(/(?:^|[#&])kind=(household|member)(?:&|$)/)?.[1]
 const inviteKey = storagePrefix + '-invite'
 const themeKey = storagePrefix + '-theme'
 
@@ -63,7 +62,8 @@ function ShortageMessage({shortage,hasPrevious,hasMenu}: {shortage:SelectionShor
 }
 function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
   const invitation = invitationCode(location.hash)?location.hash:sessionStorage.getItem(inviteKey)??''
-  const [mode,setMode]=useState(legacyOnboarding?(invitation?'join':'create'):(invitationKind(invitation)==='household'?'create':'join'))
+  const [mode,setMode]=useState(invitation?'join':'create')
+  const [details,setDetails]=useState<{code:string;invite:InvitationDetails}>()
   const [email,setEmail]=useState('')
   const [name,setName]=useState('')
   const [family,setFamily]=useState('')
@@ -72,6 +72,16 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
   const [busy,setBusy]=useState(false)
   const [password,setPassword]=useState('')
   const [register,setRegister]=useState(false)
+  const code=invitationCode(token)
+  const verified=details?.code===code?details?.invite:undefined
+  useEffect(()=>{
+    if(legacyOnboarding||!signedIn||!code) return
+    let current=true
+    void command('inspectHouseholdInvite',{token:code}).then(result=>{
+      if(current&&result.invitation) setDetails({code,invite:result.invitation})
+    }).catch(error=>{if(current)setMessage(error instanceof Error?error.message:'Inbjudan kunde inte läsas.')})
+    return ()=>{current=false}
+  },[signedIn,code])
   async function submit(e:FormEvent) {
     e.preventDefault(); setBusy(true);setMessage('')
     try {
@@ -83,8 +93,8 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
         if(result.error) throw new Error(register?'Kontot kunde inte skapas. Kontrollera e-post och lösenord.':'Inloggningen misslyckades. Kontrollera e-post och lösenord.')
         if(!result.data.session) setMessage('Öppna bekräftelselänken i din e-post och logga sedan in här.')
       } else {
-        const code=invitationCode(token)
         if((!legacyOnboarding||mode==='join')&&!code) throw new Error('Ange en giltig inbjudningskod eller länk.')
+        if(!legacyOnboarding&&!verified) throw new Error('Kontrollera inbjudan först.')
         await command(legacyOnboarding?mode:'acceptHouseholdInvite',{name,family,token:code})
         sessionStorage.removeItem(inviteKey)
         history.replaceState(null,'',location.pathname+location.search)
@@ -97,15 +107,17 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
     <span className="eyebrow"><Utensils size={15}/> Matvalet</span>
     <h1>{signedIn?'Hitta din familj':register?'Skapa konto':'Välkommen till bords'}</h1>
     <p>{signedIn?(legacyOnboarding?'Skapa en familjegrupp eller använd din inbjudan.':'Använd den personliga inbjudan du har fått.'):'Logga in för att planera veckans middagar tillsammans.'}</p>
-    {signedIn && <div className="segmented"><button type="button" className={mode==='create'?'active':''} onClick={()=>setMode('create')}>{legacyOnboarding?'Skapa familj':'Starta eget hushåll'}</button><button type="button" className={mode==='join'?'active':''} onClick={()=>setMode('join')}>Gå med</button></div>}
+    {signedIn && legacyOnboarding && <div className="segmented"><button type="button" className={mode==='create'?'active':''} onClick={()=>setMode('create')}>{legacyOnboarding?'Skapa familj':'Starta eget hushåll'}</button><button type="button" className={mode==='join'?'active':''} onClick={()=>setMode('join')}>Gå med</button></div>}
     <form onSubmit={submit}>
       {!signedIn ? <><label>E-post<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>
         <label>Lösenord<input required minLength={8} type="password" autoComplete={register?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)}/></label></>
-        : <><label>Visningsnamn<input required maxLength={40} value={name} onChange={e=>setName(e.target.value)}/></label>
-        {mode==='create'&&<label>{legacyOnboarding?'Familjenamn':'Hushållsnamn'}<input required maxLength={50} value={family} onChange={e=>setFamily(e.target.value)}/></label>}
-        {(!legacyOnboarding||mode==='join')&&<label>Inbjudningskod eller länk<input required value={token} onChange={e=>{setToken(e.target.value);if(!legacyOnboarding&&invitationKind(e.target.value))setMode(invitationKind(e.target.value)==='household'?'create':'join')}}/></label>}</>}
+        : legacyOnboarding?<><label>Visningsnamn<input required maxLength={40} value={name} onChange={e=>setName(e.target.value)}/></label>
+        {mode==='create'?<label>Familjenamn<input required maxLength={50} value={family} onChange={e=>setFamily(e.target.value)}/></label>:
+        <label>Inbjudningskod eller länk<input required value={token} onChange={e=>setToken(e.target.value)}/></label>}</>
+        : verified?<InvitationFields invite={verified} name={name} setName={setName} family={family} setFamily={setFamily}/>:
+        <label>Inbjudningskod eller länk<input required value={token} onChange={e=>{setMessage('');setDetails(undefined);setToken(e.target.value)}}/></label>}
       {message && <p role="status">{message}</p>}
-      <button className="primary" disabled={busy}>{signedIn?'Fortsätt':register?'Skapa konto':'Logga in'} <ArrowRight size={17}/></button>
+      <button className="primary" disabled={busy||signedIn&&!legacyOnboarding&&!verified}>{signedIn?legacyOnboarding?'Fortsätt':verified?.kind==='household'?'Skapa hushåll':'Anslut till hushållet':register?'Skapa konto':'Logga in'} <ArrowRight size={17}/></button>
     </form>
     {!signedIn && legacyOnboarding && <button className="text-button" onClick={()=>{setRegister(!register);setMessage('')}}>{register?'Tillbaka till inloggning':'Ny här? Skapa ett konto'}</button>}
     {signedIn && <button className="text-button" onClick={()=>void disconnectPush().finally(()=>supabase?.auth.signOut())}>Logga ut</button>}
@@ -585,26 +597,37 @@ function PlanningPause({state,busy,run,notice,onWeek}: {state:Snapshot;busy:bool
   </section>
 }
 
+function InvitationFields({invite,name,setName,family,setFamily}: {
+  invite:InvitationDetails;name:string;setName:(value:string)=>void;family:string;setFamily:(value:string)=>void
+}) {
+  return <>
+    <label>Mottagarens e-post<input type="email" value={invite.email} readOnly/></label>
+    <label>Visningsnamn<input required maxLength={40} value={name} onChange={event=>setName(event.target.value)}/></label>
+    <label>Hushållsnamn{invite.kind==='member'?<input value={invite.family} readOnly/>:
+      <input required maxLength={50} value={family} onChange={event=>setFamily(event.target.value)}/>}</label>
+  </>
+}
+
 function PreviewInvite({token}: {token:string}) {
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
-  const kind=previewInvitationKind(token)
+  const [name,setName]=useState('')
+  const [family,setFamily]=useState('')
+  const invite=previewInvitation(token)
+  const submitLabel=invite?.kind==='household'?'Skapa hushåll':'Anslut till hushållet'
   return <main className="auth-page"><section className="auth-card">
-    <Brand/><h1>{kind==='household'?'Starta ett testhushåll':'Gå med i ett testhushåll'}</h1>
-    <p>Använd en påhittad e-postadress. Öppna länken i en egen flik i samma webbläsarprofil och använd den fliken som mottagare.</p>
-    {kind?<form onSubmit={async event=>{
+    <Brand/><h1>{invite?submitLabel:'Inbjudan till Matvalet'}</h1>
+    <p>Förhandsvisning med testdata. Använd en separat flik i samma webbläsarprofil som den som bjöd in dig.</p>
+    {invite?<form onSubmit={async event=>{
       event.preventDefault()
-      const fields=new FormData(event.currentTarget)
       setBusy(true);setMessage('')
       try {
-        const household=await acceptPreviewInvite(token,String(fields.get('email')),String(fields.get('name')),String(fields.get('family')??''))
+        const household=await acceptPreviewInvite(token,name,family)
         location.replace('./?household='+household)
       } catch(error) {setMessage(error instanceof Error?error.message:'Det gick inte att använda inbjudan.');setBusy(false)}
     }}>
-      <label>Testadress<input name="email" type="email" required/></label>
-      <label>Visningsnamn<input name="name" required maxLength={40}/></label>
-      {kind==='household'&&<label>Hushållsnamn<input name="family" required maxLength={50}/></label>}
-      <button className="primary" disabled={busy}>Använd inbjudan</button>
+      <InvitationFields invite={invite} name={name} setName={setName} family={family} setFamily={setFamily}/>
+      <button className="primary" disabled={busy}>{submitLabel}</button>
     </form>:<p role="status">Inbjudan är ogiltig eller har gått ut.</p>}
     {message&&<p role="alert">{message}</p>}
     <a className="text-button" href="./">Till förhandsvisningen</a>
@@ -638,11 +661,11 @@ function SharedPlanning({state}: {state:Snapshot}) {
 function HouseholdSettings({state,busy,run,notice}: {state:Snapshot;busy:boolean;run:Run;notice:(msg:string)=>void}) {
   const [householdName,setHouseholdName]=useState<string>()
   const [email,setEmail]=useState('')
-  const [kind,setKind]=useState<'member'|'household'>(state.members.length>=2?'household':'member')
+  const [kind,setKind]=useState<''|'member'|'household'>('')
   const [invite,setInvite]=useState<{id:string;link:string}>()
   const [removing,setRemoving]=useState<Snapshot['members'][number]>()
   const full=state.members.length>=2
-  const selectedKind=full?'household':kind
+  const selectedKind=full&&kind==='member'?'':kind
   const liveInvite=state.pendingInvites?.some(pending=>pending.id===invite?.id)?invite:undefined
   return <section className="settings-card panel household-settings" aria-label="Hushåll"><h2><UsersRound size={23}/> Hushåll</h2><p>{state.family}</p>
     <h3>Aktiva medlemmar</h3>
@@ -663,19 +686,21 @@ function HouseholdSettings({state,busy,run,notice}: {state:Snapshot;busy:boolean
       {isPreview&&<p>Använd påhittade e-postadresser i förhandsvisningen.</p>}
       <form onSubmit={async event=>{
         event.preventDefault()
+        if(!selectedKind) return
         const result=await run('householdInvite',{email,kind:selectedKind})
         if(!result||!result.token||!result.inviteId) return
         const url=new URL('./',location.href)
-        url.hash=new URLSearchParams({invite:result.token,kind:selectedKind}).toString()
+        url.hash=new URLSearchParams({invite:result.token}).toString()
         setInvite({id:result.inviteId,link:url.href})
         setEmail('')
       }}>
-        <label>Typ av inbjudan<select value={selectedKind} onChange={event=>setKind(event.target.value==='member'?'member':'household')}>
+        <label>Typ av inbjudan<select required value={selectedKind} onChange={event=>setKind(event.target.value as typeof kind)}>
+          <option value="" disabled>Välj typ av inbjudan</option>
           <option value="member" disabled={full}>Till det här hushållet</option><option value="household">Till ett eget hushåll</option>
         </select></label>
-        {full&&<p>Hushållet har två medlemmar. Du kan bjuda in någon att starta ett eget hushåll.</p>}
+        {full&&<p>Hushållet är fullt med två aktiva medlemmar. Du kan fortfarande välja att bjuda in någon till ett separat hushåll.</p>}
         <label>Mottagarens e-post<input type="email" required value={email} maxLength={254} onChange={event=>setEmail(event.target.value)}/></label>
-        <button className="primary" disabled={busy}><Plus size={18}/> Skapa personlig inbjudan</button>
+        <button className="primary" disabled={busy||!selectedKind}><Plus size={18}/> {selectedKind==='household'?'Skapa inbjudan till nytt hushåll':selectedKind==='member'?'Skapa medlemsinbjudan':'Skapa personlig inbjudan'}</button>
       </form>
       {liveInvite&&<div className="invite"><label>Engångslänk · Giltig i 72 timmar<input readOnly value={liveInvite.link} onFocus={event=>event.target.select()}/></label><div className="settings-actions">
         <button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(liveInvite.link);notice('Inbjudningslänken kopierades.')}catch{notice('Markera och kopiera länken i fältet.')}}}><Copy size={17}/> Kopiera</button>
