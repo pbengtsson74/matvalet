@@ -28,6 +28,8 @@ Användaren slutgodkände commit `2bb276439e75344e799fce72624fc4be3bc0fef0`. Mob
 
 ### MAT-028 och MAT-029
 
+Användaren slutgodkände MAT-028 och MAT-029 i commit `ac4db93fea934e211e0a07dfd5638786b52108be`. Samtliga sex manuella testpunkter godkändes utan anmärkningar. MAT-028–030 är slutgodkända och utgör designbasen för fortsatt utveckling. [Förstudie för receptmotorn](MAT-020-024-FORSTUDIE.md)
+
 Matvalet är appens namn. Planera, laga och handla tillsammans är underrubriken. Hushållets namn hämtas separat från befintlig familjepost. Förhandsvisningen använder Bengtssons som syntetiskt exempel. Inför publicering krävs ingen omdöpning av familjer, ändring i autentiseringen eller databasändring.
 
 Bestick och växt finns som en skalfri lokal SVG. Appen färgsätter den med Salvia & skiffers respektive temafärger. PWA har ikoner på 192 och 512 px, en maskable-variant på 512 px, en Apple Touch-ikon på 180 px samt favicon i 16, 32 och 48 px.
