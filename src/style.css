@@ -350,8 +350,8 @@ dialog::backdrop {background:#14231cb0}
   color:var(--hero-ink);text-align:center;background:radial-gradient(ellipse at 50% 30%,#3d624b,var(--hero) 72%);
   border-radius:24px 0 0 24px;box-shadow:var(--shadow);
 }
-.auth-identity img {width:clamp(90px,18vw,200px);height:auto;aspect-ratio:1;border-radius:22%;margin-bottom:17px;box-shadow:0 8px 26px #14281e70}
-.auth-identity span {font:700 clamp(22px,3.8vw,42px)/1.04 Georgia,serif;letter-spacing:-.055em}
+.auth-identity .brand-symbol {width:clamp(90px,18vw,200px);height:auto;aspect-ratio:1;border-radius:22%;margin-bottom:17px;box-shadow:0 8px 26px #14281e70}
+.auth-identity > span:not(.brand-symbol) {font:700 clamp(22px,3.8vw,42px)/1.04 Georgia,serif;letter-spacing:-.055em}
 .auth-identity p {margin-top:8px;color:#f5d9ae;font-weight:650;font-size:14px}
 .auth-card {width:100%;border-radius:0 24px 24px 0;padding:clamp(22px,4.4vw,47px);align-content:center;display:grid;box-shadow:var(--shadow)}
 
@@ -387,7 +387,7 @@ dialog::backdrop {background:#14231cb0}
   .meal-actions {grid-column:2;display:flex;flex-wrap:wrap;margin-left:0;justify-content:space-between}
   .auth-page {grid-template-columns:min(100%,420px);padding:16px}
   .auth-identity {min-height:0;padding:19px;border-radius:20px 20px 0 0}
-  .auth-identity img {width:86px;margin-bottom:10px}
+  .auth-identity .brand-symbol {width:86px;margin-bottom:10px}
   .auth-card {border-radius:0 0 20px 20px;padding:22px}
   .auth-card h1 {font-size:32px}
 }
@@ -456,8 +456,8 @@ body {font-size:15px}
 .brand strong {color:var(--ink)}
 .brand small {display:block;margin-top:3px;color:var(--muted);font:500 11px/1.25 var(--font-ui);letter-spacing:0}
 .brand-symbol {position:relative;display:grid;place-items:center;background:var(--accent);color:var(--accent-ink)}
-.brand-symbol > svg + svg {position:absolute;right:4px;bottom:4px;background:inherit;border-radius:4px}
-.page-title h1,.auth-card h1,.vote-title h1,.week-hero h1,.auth-identity span {font-family:var(--font-ui);font-weight:770;letter-spacing:-.045em}
+.brand-symbol::before {content:"";position:absolute;inset:14%;background:currentColor;mask:url(/brand-mark.svg) center / contain no-repeat}
+.page-title h1,.auth-card h1,.vote-title h1,.week-hero h1,.auth-identity > span:not(.brand-symbol) {font-family:var(--font-ui);font-weight:770;letter-spacing:-.045em}
 .page-title h1,.auth-card h1,.vote-title h1 {font-size:clamp(26px,3vw,39px);line-height:1.12}
 .page-title p,.auth-card > p {font-size:15px}
 .page-title .eyebrow-line {display:none}

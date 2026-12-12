@@ -118,7 +118,7 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
   for(const date of state.pauses) if(date<currentStart&&!history.has(mondayOf(date))) history.set(mondayOf(date),'paused')
   return {
     ...week,...plan,archivedPlans:week.archivedPlans?.map(({id,savedAt})=>({id,savedAt})),settings:state.settings,ratings:state.ratings,preferences:state.preferences,
-    pauseDates:state.pauses,start,currentStart,weekId:'example-'+start,family:'Min familj',
+    pauseDates:state.pauses,start,currentStart,weekId:'example-'+start,family:isPreview?'Bengtssons':'Min familj',
     me:'you',meName:state.name,admin:true,source:'reserve',attempts:0,
     status:!plan.activeDays.length?'paused':week.error&&week.status!=='ready'?'waiting':week.status,
     members:[{id:'you',name:state.name,done:week.done.includes('you')},{id:'guest',name:'Familjemedlem',done:week.done.includes('guest')}],

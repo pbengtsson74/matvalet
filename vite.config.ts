@@ -9,8 +9,8 @@ export default defineConfig(({mode}) => ({
     name: 'matvalet-offline',
     transformIndexHtml(html) {
       if (mode !== 'preview') return html
-      return html.replace('Bengtssons Matval – veckans middagar', 'Bengtssons Matval – förhandsvisning')
-        .replace('name="apple-mobile-web-app-title" content="Bengtssons Matval"', 'name="apple-mobile-web-app-title" content="Matval Preview"')
+      return html.replace('Matvalet – veckans middagar', 'Matvalet – förhandsvisning')
+        .replace('name="apple-mobile-web-app-title" content="Matvalet"', 'name="apple-mobile-web-app-title" content="Matvalet Preview"')
         .replace('</head>', `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'none'; base-uri 'none'; object-src 'none'">\n    </head>`)
     },
     writeBundle({dir}) {
@@ -18,14 +18,12 @@ export default defineConfig(({mode}) => ({
       const path = dir + '/manifest.webmanifest'
       const manifest = JSON.parse(readFileSync(path, 'utf8'))
       manifest.id = '/matvalet/preview/'
-      manifest.name = 'Bengtssons Matval – förhandsvisning'
-      manifest.short_name = 'Matval Preview'
-      manifest.theme_color = '#F5F6F0'
-      manifest.background_color = '#F5F6F0'
+      manifest.name = 'Matvalet – förhandsvisning'
+      manifest.short_name = 'Matvalet Preview'
       writeFileSync(path, JSON.stringify(manifest, null, 2) + '\n')
     },
     generateBundle(_, bundle) {
-      const staticFiles = ['manifest.webmanifest', 'favicon.ico', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'brand-portrait.webp', 'brand-thumb.webp']
+      const staticFiles = ['manifest.webmanifest', 'favicon.ico', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'brand-mark.svg']
       staticFiles.push(...readdirSync('public/food').filter(name=>name.endsWith('.webp')).sort().map(name=>'food/'+name))
       const assets = ['./', './index.html', ...staticFiles.map(name => './' + name), ...Object.keys(bundle).map(name => './' + name)]
       const hash = createHash('sha256')
