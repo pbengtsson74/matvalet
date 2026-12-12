@@ -13,7 +13,7 @@ const readPublicFile = path => execFileSync('curl', [
   '--fail', '--silent', '--show-error', '--max-time', '20', new URL(path, snapshot.origin).href,
 ])
 for (const [path, expected] of Object.entries(snapshot.files)) {
-  assert.match(path, /^(?:assets\/)?[a-zA-Z0-9][a-zA-Z0-9._-]*$/)
+  assert.match(path, /^(?:(?:assets|food)\/)?[a-zA-Z0-9][a-zA-Z0-9._-]*$/)
   const data = readPublicFile(path)
   assert.equal(createHash('sha256').update(data).digest('hex'), expected, 'Production changed: ' + path)
   const target = join(output, path)
