@@ -1,6 +1,6 @@
 
-const cacheName = "bengtssons-preview-9f6902faa46fabfc";
-const assets = ["./","./index.html","./manifest.webmanifest","./favicon.ico","./apple-touch-icon.png","./icon-192.png","./icon-512.png","./icon-maskable-512.png","./brand-mark.svg","./food/beef.webp","./food/casserole.webp","./food/chicken.webp","./food/pasta.webp","./food/pizza.webp","./food/pork.webp","./food/potato.webp","./food/rice.webp","./food/sausage.webp","./food/soup.webp","./food/stew.webp","./food/vegetable.webp","./assets/index-BNxNjrt6.js","./assets/index-B6daSs3P.css"].map(path => new URL(path, self.registration.scope).href);
+const cacheName = "bengtssons-preview-6901665b28e750bd";
+const assets = ["./","./index.html","./catalog.html","./manifest.webmanifest","./favicon.ico","./apple-touch-icon.png","./icon-192.png","./icon-512.png","./icon-maskable-512.png","./brand-mark.svg","./food/beef.webp","./food/casserole.webp","./food/chicken.webp","./food/pasta.webp","./food/pizza.webp","./food/pork.webp","./food/potato.webp","./food/rice.webp","./food/sausage.webp","./food/soup.webp","./food/stew.webp","./food/vegetable.webp","./assets/app-BwPM40tI.js","./assets/catalog-BRKAVlsh.js","./assets/style-C5RlsExk.js","./assets/catalog-DGIbm8Qy.css","./assets/style-B6daSs3P.css"].map(path => new URL(path, self.registration.scope).href);
 const fallbackFood = new URL("./food/vegetable.webp", self.registration.scope).href;
 const foodPath = new URL("./food/", self.registration.scope).href;
 const installIcons = ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png']
@@ -11,7 +11,7 @@ self.addEventListener("activate", event => event.waitUntil(caches.keys().then(ke
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   if (event.request.mode === "navigate" && event.request.url.startsWith(self.registration.scope)) {
-    event.respondWith(fetch(event.request, { signal: AbortSignal.timeout(3500) }).catch(() => caches.open(cacheName).then(cache => cache.match(assets[0]))));
+    event.respondWith(fetch(event.request, { signal: AbortSignal.timeout(3500) }).catch(() => caches.open(cacheName).then(async cache => (await cache.match(event.request,{ignoreSearch:true})) || cache.match(assets[0]))));
   } else if (assets.includes(event.request.url) && event.request.url.startsWith(foodPath)) {
     event.respondWith(caches.open(cacheName).then(async cache => {
       const known = await cache.match(event.request, { ignoreVary: true });
