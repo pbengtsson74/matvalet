@@ -1,8 +1,8 @@
 {
   "id": "/matvalet/preview/",
-  "name": "Bengtssons Matval – förhandsvisning",
-  "short_name": "Matval Preview",
-  "description": "God mat. Gemensamma val.",
+  "name": "Matvalet – förhandsvisning",
+  "short_name": "Matvalet Preview",
+  "description": "Planera, laga och handla tillsammans.",
   "lang": "sv",
   "start_url": "./",
   "scope": "./",
