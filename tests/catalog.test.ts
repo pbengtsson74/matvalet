@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { groceries } from '../supabase/functions/_shared/domain.ts'
 import { recipePricing } from '../supabase/functions/_shared/pricing.ts'
-import { allergenReview, approvedRecipes, catalog, pilotRecipe, restrictionMatches, reviewTransition, sources, validateEntry } from '../src/catalog/catalog'
+import { allergenReview, approvedRecipes, catalog, pilotRecipe, restrictionMatches, reviewTransition, sources, validateEntry } from '../supabase/functions/_shared/catalog/catalog.ts'
 
 const own=approvedRecipes(catalog).find(entry=>entry.id==='citronkyckling')!
 const wiki=approvedRecipes(catalog).find(entry=>entry.source==='wikibooks')!

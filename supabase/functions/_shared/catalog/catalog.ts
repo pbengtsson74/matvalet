@@ -1,6 +1,6 @@
-import { canonical, categories, groups, scale, units, type Ingredient, type Recipe } from '../../supabase/functions/_shared/domain.ts'
-import { hasInternalPrice, normalizeQuantity, priceKey, recipePricing } from '../../supabase/functions/_shared/pricing.ts'
-import own from './own-recipes.json'
+import { canonical, categories, groups, scale, units, type Ingredient, type Recipe } from '../domain.ts'
+import { hasInternalPrice, normalizeQuantity, priceKey, recipePricing } from '../pricing.ts'
+import own from './own-recipes.json' with { type: 'json' }
 
 const ownLicense = 'Matvalets egen reservsamling. Godkänd för Matvalets interna pilot.'
 const bookLicense = 'CC BY-SA 4.0'
@@ -88,6 +88,8 @@ const reviewedIngredients: Record<string,IngredientReview> = {
   'torskfilé':{contains:['fisk']},'sejfilé':{contains:['fisk']},'sardiner':{contains:['fisk']},'makrill':{contains:['fisk']},
   'räkor':{contains:['kräftdjur','skaldjur'],check:['sulfiter']},
   'torkade aprikoser':{check:['sulfiter']},'russin':{check:['sulfiter']},'vinäger':{check:['sulfiter']},'oliver':{check:['sulfiter']},
+  'apelsin':{},'basilika':{},'hirs':{},'mango':{},'pepparrot':{},'päron':{},'rosmarin':{},'rödkål':{},
+  'sparris':{},'korngryn':{contains:['gluten']},'surkål':{check:['sulfiter']},'torkade plommon':{check:['sulfiter']},
   'ananas':{},'aubergine':{},'blandfärs':{},'blomkål':{},'butternutpumpa':{},'chiliflakes':{},'dill':{},
   'fläskfilé':{},'fläskfärs':{},'fläskkarré':{},'fläskkotlett':{},'gröna linser':{},'grönkål':{},'gurkmeja':{},
   'honung':{},'ingefära':{},'kanel':{},'kidneybönor':{},'kikärter':{},'kokosmjölk':{},'koriander':{},'kycklingfärs':{},
@@ -140,6 +142,17 @@ export function approvedRecipes(entries:CatalogEntry[]) {
     if(!previous||entry.version>previous.version) latest.set(entry.id,entry)
   }
   return [...latest.values()].filter(entry=>entry.status==='approved'&&!validateEntry(entry).length)
+}
+
+export function restrictionKeys(ingredients:Ingredient[],category:string) {
+  const review=allergenReview(ingredients)
+  const names=[...ingredients.map(i=>priceKey(i.name)),...review.contains,...review.verify]
+  if(names.some(name=>/bönor|kikärter|linser|ärtor|jordnöt|soja|tofu/.test(name))) names.push('baljväxter')
+  if(names.some(name=>/bönor|kikärter|soja|tofu/.test(name))) names.push('bönor')
+  if(names.includes('jordnötter')) names.push('nötter')
+  if(category==='Fisk') names.push('fisk')
+  if(category==='Skaldjur') names.push('skaldjur')
+  return [...new Set(names)]
 }
 
 export function restrictionMatches(entry:CatalogEntry, exclusions:string[]) {

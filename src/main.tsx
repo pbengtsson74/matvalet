@@ -1,3 +1,4 @@
+import { categoryLabels, frequencies, type MealPreferences } from '../supabase/functions/_shared/catalog/meal-preferences.ts'
 import React, { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, ArrowRight, Bell, CalendarDays, Coins, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, CookingPot, Heart, History, House, Leaf, ListChecks, LoaderCircle, Plus, Settings as Gear, Settings2, ShoppingBasket, UsersRound, Utensils, X } from 'lucide-react'
@@ -7,8 +8,8 @@ import { priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.
 import { fallbackFood, foodImage } from './food'
 import { listsokList, storeList } from './store-export'
 import { Notifications, disconnectPush, dispatchReady, canPlan } from './notifications'
-import { dishGroupOf, planningCatalog, RecipeSelectionError, type SelectionShortage } from './catalog/planner'
-import { allergenReview, sources } from './catalog/catalog'
+import { dishGroupOf, planningCatalog, RecipeSelectionError, type SelectionShortage } from '../supabase/functions/_shared/catalog/planner.ts'
+import { allergenReview, sources } from '../supabase/functions/_shared/catalog/catalog.ts'
 import { acceptPreviewInvite, dropPreviewViewer, previewHome, previewInvitation, type InvitationDetails } from './households-preview'
 import { isPreview, storagePrefix } from './runtime'
 import './style.css'
@@ -56,7 +57,9 @@ function ShortageMessage({shortage,hasPrevious,hasMenu}: {shortage:SelectionShor
         ?'Du har angett högst '+fmt.format(cause.limit)+' minuter. Prova att ge recepten lite längre tillagningstid.'
         :cause.kind==='history'
           ?'Flera rätter som passar har redan funnits på matsedeln. Utbudet av nya rätter räcker inte den här gången.'
-          :'Receptkatalogen har för få olika rätter som passar den här planeringen.'}</p>
+          :cause.kind==='frequency'
+            ?'Hushållets matpreferenser begränsar vilka dagar som kan få vissa rätter. Förslagen räcker inte när närliggande matsedlar och gränser räknas in.'
+            :'Receptkatalogen har för få olika rätter som passar den här planeringen.'}</p>
     {hasPrevious&&<p>{hasMenu?'Din tidigare matsedel finns kvar.':'Dina tidigare matförslag finns kvar.'}</p>}
   </>
 }
@@ -720,6 +723,36 @@ function HouseholdSettings({state,busy,run,notice}: {state:Snapshot;busy:boolean
   </section>
 }
 
+function MealPreferenceSettings({saved,admin,run,busy,notice}:{
+  saved:MealPreferences;admin:boolean;run:Run;busy:boolean;notice:(msg:string)=>void
+}) {
+  const [draft,setDraft]=useState<MealPreferences>()
+  const categories=Object.keys(saved)
+  const label=(category:string)=>categoryLabels[category]??category
+  const summary=Object.entries(frequencies).flatMap(([frequency,text])=>{
+    const names=categories.filter(category=>saved[category]===frequency).map(label)
+    return names.length?[names.join(', ')+' · '+text.toLocaleLowerCase('sv')]:[]
+  })
+  return <section className="settings-card panel" aria-label="Matpreferenser">
+    <p className="eyebrow">Planering</p>
+    <h2><CookingPot size={23}/> Matpreferenser</h2>
+    <p>{summary.join('. ')}.</p>
+    {admin?<form onSubmit={async event=>{
+      event.preventDefault()
+      if(draft&&await run('mealPreferences',{preferences:draft})){setDraft(undefined);notice('Hushållets matpreferenser sparades.')}
+    }}>
+      <div className="fields-grid">{categories.map(category=><label key={category}>{label(category)}
+        <select value={(draft??saved)[category]} onChange={event=>{
+          const value=event.currentTarget.value as MealPreferences[string]
+          setDraft(previous=>({...previous??saved,[category]:value}))
+        }}>{Object.entries(frequencies).map(([value,text])=><option key={value} value={value}>{text}</option>)}</select>
+      </label>)}</div>
+      <button className="primary" disabled={busy||!draft}>Spara matpreferenser</button>
+    </form>:<p>Hushållets administratör kan ändra matpreferenserna.</p>}
+    <p className="form-note">Gränserna gäller i följd över veckogränser. Tidigare fastställda middagar finns kvar.</p>
+  </section>
+}
+
 function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,onWeek}: {state:Snapshot;busy:boolean;run:Run;theme:Theme;setTheme:(t:Theme)=>void;onGenerate:()=>void;onMenu:()=>void;notice:(msg:string)=>void;onWeek:(start:string)=>void}) {
   const [config,setConfig]=useState(state.settings)
   const [excluded,setExcluded]=useState(state.settings.exclude.join(', '))
@@ -773,6 +806,7 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
         <button className="primary" disabled={busy}>Spara gemensamma inställningar</button>
       </form>
     </section>:<SharedPlanning state={state}/>}
+    {state.mealPreferences&&<MealPreferenceSettings saved={state.mealPreferences} admin={state.admin} busy={busy} run={run} notice={notice}/>}
     <section className="settings-card panel"><h2><Settings2 size={23}/> Utseende</h2><label>Tema<select value={theme} onChange={e=>setTheme(e.target.value as Theme)}><option value="system">Följ systemet</option><option value="light">Ljust</option><option value="dark">Mörkt</option></select></label></section>
     {state.admin&&<section className="settings-card panel"><h2><CalendarDays size={23}/> Veckans röstning</h2>
       {isPreview?<p>Fastställda rätter spärras i kommande planering om ingen aktiv medlem har sparat dem som favorit.</p>:<p>{state.attempts} av 3 AI-försök använda den här veckan.</p>}

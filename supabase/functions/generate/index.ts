@@ -1,3 +1,5 @@
+import { restrictionKeys } from '../_shared/catalog/catalog.ts'
+import { dishGroupOf, finalizedGroups, planRecipes, RecipeSelectionError } from '../_shared/catalog/planner.ts'
 import { noticeMessage } from '../_shared/schedule.ts'
 import type { Recipe } from '../_shared/domain.ts'
 import { collectPrices } from '../_shared/primat.ts'
@@ -21,7 +23,7 @@ const vapidSubject = Deno.env.get('MATVALET_VAPID_SUBJECT') ?? ''
 const hasAI = /^[a-f0-9]{32}$/i.test(account)&&!!token
 
 async function publish(claim:Claim) {
-  const priceRefresh=primat?(await service.rpc('mat_claim_price_refresh',{enabled:true})).data:null
+  const priceRefresh=primat&&!claim.mealLimits?(await service.rpc('mat_claim_price_refresh',{enabled:true})).data:null
   let prices:PriceBook=priceRefresh?.prices??{}
   if(priceRefresh?.lease) {
     try {
@@ -32,12 +34,23 @@ async function publish(claim:Claim) {
   let source = 'reserve'
   let recipes:Recipe[]|undefined
   try {
-    if (claim.useAI) {
+    if(claim.mealLimits){
+      const history=finalizedGroups(claim.catalogHistory??[]).groups
+      const favorites=new Set((claim.ratings??[]).filter(entry=>entry.label==='favorite')
+        .flatMap(entry=>dishGroupOf({name:entry.name})??[]))
+      const slots=claim.settings.days.flatMap(day=>Array.from({length:claim.settings.options},(_,slot)=>({day,slot})))
+      recipes=planRecipes({settings:claim.settings,preferences:claim.prefs,history,favorites,
+        slots,kept:claim.catalogKept,limits:claim.mealLimits}).map(({recipe})=>({
+        ...recipe,allergenKeys:restrictionKeys(recipe.ingredients,recipe.category),
+      }))
+    } else if (claim.useAI) {
       try { recipes = await generateWithAI(claim,{account,token},fetch,prices); source='ai' } catch { /* use the curated collection */ }
     }
     recipes ??= fallback(claim.settings,claim.prefs,claim.history,claim.start,prices,claim.randomize)
-  } catch {
-    const message = 'Det finns för få recept som matchar inställningarna. Kontrollera matdagar, tillagningstid och matpreferenser.'
+  } catch (problem) {
+    const message = problem instanceof RecipeSelectionError&&problem.shortage.cause.kind==='frequency'
+      ?'Det finns för få recept som passar hushållets matpreferenser och närliggande matsedlar.'
+      :'Det finns för få recept som matchar inställningarna. Kontrollera matdagar, tillagningstid och matpreferenser.'
     await service.rpc('mat_publish',{lease_id:claim.lease,origin:'reserve',config:claim.settings,recipes_json:[],failure:message})
     return {status:200,body:{status:'waiting',error:message}}
   }
@@ -49,10 +62,11 @@ async function publish(claim:Claim) {
   }
   const published = await service.rpc('mat_publish',{lease_id:claim.lease,origin:source,config:claim.settings,recipes_json:recipes})
   if (published.error) {
-    await service.rpc('mat_publish',{lease_id:claim.lease,origin:source,config:claim.settings,recipes_json:[],failure:'Recepten gick inte att spara. Försök igen.'})
-    return {status:500,body:{error:'Recepten gick inte att spara.'}}
+    const message=published.error.code==='P0001'?published.error.message:'Recepten gick inte att spara. Försök igen.'
+    await service.rpc('mat_publish',{lease_id:claim.lease,origin:source,config:claim.settings,recipes_json:[],failure:message})
+    return {status:409,body:{error:message}}
   }
-  return {status:200,body:{status:published.data?'open':'unchanged',source}}
+  return {status:200,body:{status:published.data?'open':'unchanged',source:claim.mealLimits?'catalog':source}}
 }
 
 async function deliver(mode:string, actor?:string, endpoint?:string) {

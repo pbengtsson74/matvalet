@@ -3,10 +3,10 @@ import { createRoot } from 'react-dom/client'
 import { groceries } from '../../supabase/functions/_shared/domain.ts'
 import { recipePricing } from '../../supabase/functions/_shared/pricing.ts'
 import { foodImage } from '../food'
-import { allergenReview, approvedRecipes, catalog, ingredientLabel, pilotRecipe, restrictionMatches, reviewTransition, sources, validateEntry, type CatalogEntry, type ReviewState } from './catalog'
+import { allergenReview, approvedRecipes, catalog, ingredientLabel, pilotRecipe, restrictionMatches, reviewTransition, sources, validateEntry, type CatalogEntry, type ReviewState } from '../../supabase/functions/_shared/catalog/catalog.ts'
 import '../style.css'
 import './pilot.css'
-import { planningEntries } from './planner'
+import { planningEntries } from '../../supabase/functions/_shared/catalog/planner.ts'
 
 const quantity=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:2})
 const money=new Intl.NumberFormat('sv-SE',{style:'currency',currency:'SEK',maximumFractionDigits:0})

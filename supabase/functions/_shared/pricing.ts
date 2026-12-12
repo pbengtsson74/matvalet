@@ -18,7 +18,9 @@ const base: Record<string,[Unit,number]> = {
 }
 // Internal estimates for the catalog. Keep external price collection on the existing input list.
 const catalogBase: Record<string,[Unit,number]> = {
-  'ananas':['kg',54],'aubergine':['kg',44],'bacon':['kg',121],'blomkål':['kg',42],'bulgur':['kg',38],
+  'apelsin':['st',7],'basilika':['kg',425],'hirs':['kg',65],'mango':['kg',58],'pepparrot':['kg',169],
+  'päron':['kg',37],'rosmarin':['kg',480],'rödkål':['kg',25],'sparris':['kg',115],'korngryn':['kg',39],
+  'surkål':['kg',60],'torkade plommon':['kg',115],'ananas':['kg',54],'aubergine':['kg',44],'bacon':['kg',121],'blomkål':['kg',42],'bulgur':['kg',38],
   'butternutpumpa':['kg',32],'chiliflakes':['kg',680],'chorizo':['kg',115],'dijonsenap':['kg',100],
   'dill':['kg',310],'fetaost':['kg',126],'fläskfärs':['kg',96],'fläskkarré':['kg',110],'fläskkotlett':['kg',105],
   'gnocchi':['kg',59],'gröna linser':['kg',62],'grönkål':['kg',68],'gurkmeja':['kg',570],

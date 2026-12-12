@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaults, emptyPreferences, type Settings } from '../supabase/functions/_shared/domain'
-import { dishGroupOf, eligibleRecipes, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError } from '../src/catalog/planner'
+import { dishGroupOf, eligibleRecipes, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError } from '../supabase/functions/_shared/catalog/planner.ts'
 
 const prefs=[emptyPreferences]
 const slots=(days:number[],options:number)=>days.flatMap(day=>Array.from({length:options},(_,slot)=>({day,slot})))

@@ -1,18 +1,18 @@
 import { existsSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import { allergenReview, pilotRecipe, restrictionMatches, validateEntry } from '../src/catalog/catalog'
-import { expandedRecipes } from '../src/catalog/expanded-recipes'
+import { allergenReview, pilotRecipe, restrictionMatches, validateEntry } from '../supabase/functions/_shared/catalog/catalog.ts'
+import { expandedRecipes } from '../supabase/functions/_shared/catalog/expanded-recipes.ts'
 import { foodImage } from '../src/food'
-import { eligibleRecipes, planRecipes, planningCatalog, RecipeSelectionError } from '../src/catalog/planner'
+import { eligibleRecipes, planRecipes, planningCatalog, RecipeSelectionError } from '../supabase/functions/_shared/catalog/planner.ts'
 import { canonical, defaults, emptyPreferences, type Settings } from '../supabase/functions/_shared/domain'
 import { hasInternalPrice } from '../supabase/functions/_shared/pricing'
 
 it('granskar samtliga rättgrupper, råvarupriser, allergendata, källor och bilder',()=>{
   const errors=expandedRecipes.flatMap(entry=>validateEntry(entry).map(error=>[entry.id,error]))
   expect(errors).toEqual([])
-  expect(planningCatalog).toHaveLength(120)
-  expect(new Set(planningCatalog.map(entry=>entry.dishGroup)).size).toBe(120)
-  expect(new Set(planningCatalog.map(entry=>canonical(entry.recipe.name))).size).toBe(120)
+  expect(planningCatalog).toHaveLength(200)
+  expect(new Set(planningCatalog.map(entry=>entry.dishGroup)).size).toBe(200)
+  expect(new Set(planningCatalog.map(entry=>canonical(entry.recipe.name))).size).toBe(200)
   for(const entry of planningCatalog){
     expect(allergenReview(entry.recipe.ingredients).unknown).toEqual([])
     expect(entry.recipe.ingredients.every(hasInternalPrice)).toBe(true)
@@ -29,6 +29,7 @@ it('granskar samtliga rättgrupper, råvarupriser, allergendata, källor och bil
   const minutes=planningCatalog.map(entry=>entry.recipe.minutes)
   const categories=Object.fromEntries([...new Set(planningCatalog.map(entry=>entry.recipe.category))].map(category=>
     [category,planningCatalog.filter(entry=>entry.recipe.category===category).length]))
+  expect(categories).toEqual({Kyckling:50,Vegetariskt:51,Nöt:45,Fläsk:40,Fisk:11,Skaldjur:3})
   console.info(JSON.stringify({categories,price:[Math.min(...priced),Math.max(...priced)],
     time:[Math.min(...minutes),Math.max(...minutes)],rawMaterials:new Set(planningCatalog.flatMap(entry=>entry.recipe.ingredients.map(i=>i.name))).size,review}))
 })

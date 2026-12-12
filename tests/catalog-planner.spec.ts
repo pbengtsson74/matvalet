@@ -152,3 +152,26 @@ test('MAT-021: en annan fliks ändring kan inte ersättas från en gammal bekrä
     expect(await saved()).toBe(changed)
   } finally {await other.close()}
 })
+
+test('MAT-031: Bengtssons profil är förberedd och inställningar sparas per hushåll',async({page})=>{
+  await page.goto(url)
+  await nav(page,'Inställningar')
+  const settings=page.getByRole('region',{name:'Matpreferenser',exact:true})
+  await expect(settings.getByRole('combobox',{name:'Kyckling',exact:true})).toHaveValue('often')
+  await expect(settings.getByRole('combobox',{name:'Nötkött',exact:true})).toHaveValue('often')
+  await expect(settings.getByRole('combobox',{name:'Fläskkött',exact:true})).toHaveValue('often')
+  await expect(settings.getByRole('combobox',{name:'Vegetariskt',exact:true})).toHaveValue('fortnightly')
+  await expect(settings.getByRole('combobox',{name:'Fisk',exact:true})).toHaveValue('never')
+  await expect(settings.getByRole('combobox',{name:'Skaldjur',exact:true})).toHaveValue('never')
+  await settings.getByRole('combobox',{name:'Fläskkött',exact:true}).selectOption('weekly')
+  await settings.getByRole('button',{name:'Spara matpreferenser'}).click()
+  await expect(settings).toContainText('Fläskkött · max 1 gång per vecka')
+  await page.reload()
+  await expect(settings.getByRole('combobox',{name:'Fläskkött',exact:true})).toHaveValue('weekly')
+  expect(await page.getByLabel('Uteslut ingredienser').inputValue()).toContain('bönor')
+  const other=new URL(url)
+  other.searchParams.set('household','2')
+  other.hash='settings'
+  await page.goto(other.href)
+  await expect(settings.getByRole('combobox',{name:'Fläskkött',exact:true})).toHaveValue('sometimes')
+})

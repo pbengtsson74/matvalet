@@ -1,7 +1,8 @@
-import { canonical, type Preferences, type Proposal, type Recipe, type Settings } from '../../supabase/functions/_shared/domain.ts'
-import { fits, reserve } from '../../supabase/functions/_shared/recipes.ts'
-import { expandedRecipes } from './expanded-recipes'
-import { approvedRecipes, catalog, pilotRecipe, restrictionMatches, type CatalogEntry } from './catalog'
+import { acceptsOffers, allowsMeal, datedOffers, mealDate, type MealPlanLimits } from './meal-preferences.ts'
+import { canonical, type Preferences, type Proposal, type Recipe, type Settings } from '../domain.ts'
+import { fits, reserve } from '../recipes.ts'
+import { expandedRecipes } from './expanded-recipes.ts'
+import { approvedRecipes, catalog, pilotRecipe, restrictionMatches, type CatalogEntry } from './catalog.ts'
 
 const reviewedAdditions = {
   'Ostgratinerad broccolipasta':'broccolipasta-gratang',
@@ -76,7 +77,7 @@ export function eligibleRecipes(entries:CatalogEntry[],settings:Settings,prefere
   return ingredientCompatible(entries,settings,preferences).filter(r=>withinTime(r,settings)&&withinPrice(r,settings))
 }
 
-export type ShortageCause = {kind:'price';limit:number}|{kind:'time';limit:number}|{kind:'history'|'catalog'}
+export type ShortageCause = {kind:'price';limit:number}|{kind:'time';limit:number}|{kind:'history'|'catalog'|'frequency'}
 export interface SelectionShortage {
   cause:ShortageCause
   available:number
@@ -93,10 +94,10 @@ export class RecipeSelectionError extends Error {
 
 type Slot = Pick<Proposal,'day'|'slot'>
 export function planRecipes({
-  entries=planningCatalog,settings,preferences,history,favorites,slots,kept=[],replaced=[],random=Math.random,
+  entries=planningCatalog,settings,preferences,history,favorites,slots,kept=[],replaced=[],limits,random=Math.random,
 }:{
   entries?:CatalogEntry[];settings:Settings;preferences:Preferences[];history:Set<string>;favorites:Set<string>;slots:Slot[]
-  kept?:Proposal[];replaced?:Proposal[];random?:()=>number
+  kept?:Proposal[];replaced?:Proposal[];limits?:MealPlanLimits;random?:()=>number
 }) {
   const keptGroups=kept.map(p=>dishGroupOf(p.recipe))
   if(keptGroups.some(group=>group===undefined)||new Set(keptGroups).size!==keptGroups.length) {
@@ -122,20 +123,52 @@ export function planRecipes({
         :{kind:historyImpact>0?'history':'catalog'}
     throw new RecipeSelectionError({cause,available:count,required:slots.length,compatible:groupCount(eligible)})
   }
-  const picked:{day:number;slot:number;recipe:Recipe}[]=[...kept]
-  return slots.map(slot=>{
-    const candidates=allowed.filter(r=>!used.has(r.dishGroup))
+  const frequencyError=(available:number)=>new RecipeSelectionError({
+    cause:{kind:'frequency'},available,required:slots.length,compatible:groupCount(eligible),
+  })
+  if(limits&&!acceptsOffers(limits,kept)) throw frequencyError(0)
+  const placed:{day:number;slot:number;recipe:typeof eligible[number]}[]=[]
+  const failed=new Set<string>()
+  let mostPlaced=0
+  function place(index:number):boolean {
+    if(index===slots.length) return true
+    mostPlaced=Math.max(mostPlaced,index)
+    const slot=slots[index]
+    const picked=[...kept,...placed]
+    const date=limits&&mealDate(limits.start,slot.day)
+    const previous=limits?datedOffers(limits.start,picked):[]
+    const candidates=allowed.filter(recipe=>{
+      if(used.has(recipe.dishGroup)) return false
+      if(!limits||!date) return true
+      const meal={date,category:recipe.category}
+      return allowsMeal(limits.preferences,meal,limits.finalized)&&allowsMeal(limits.preferences,meal,previous,true)
+    })
+    if(!candidates.length) return false
     const score=(r:typeof candidates[number])=>{
       const main=canonical(r.ingredients[0]?.name??r.category)
-      return random()*6 + (favorites.has(r.dishGroup)?0.8:0) + (settings.budget&&r.price<=35?0.6:0)
+      return random()*6 + (limits?.preferences[r.category]==='often'?2:0) + (favorites.has(r.dishGroup)?0.8:0) + (settings.budget&&r.price<=35?0.6:0)
         - picked.reduce((sum,p)=>sum+(p.recipe.category===r.category?0.35:0)
           +(p.day===slot.day&&p.recipe.category===r.category?2:0)
           +(canonical(p.recipe.ingredients[0]?.name??p.recipe.category)===main?0.7:0),0)
     }
-    const recipe=candidates.map(recipe=>({recipe,score:score(recipe)})).reduce((best,item)=>item.score>best.score?item:best).recipe
-    used.add(recipe.dishGroup)
-    const result={...slot,recipe}
-    picked.push(result)
-    return result
-  })
+    const bestInCategory=new Map<string,{recipe:typeof candidates[number];score:number}>()
+    for(const recipe of candidates){
+      const value=score(recipe)
+      const best=bestInCategory.get(recipe.category)
+      if(!best||value>best.score) bestInCategory.set(recipe.category,{recipe,score:value})
+    }
+    const stateKey=JSON.stringify([index,previous.map(meal=>[meal.date,meal.category]).sort()])
+    if(failed.has(stateKey)) return false
+    for(const {recipe} of [...bestInCategory.values()].sort((a,b)=>b.score-a.score)){
+      used.add(recipe.dishGroup)
+      placed.push({...slot,recipe})
+      if(place(index+1)) return true
+      placed.pop()
+      used.delete(recipe.dishGroup)
+    }
+    failed.add(stateKey)
+    return false
+  }
+  if(!place(0)) throw frequencyError(mostPlaced)
+  return placed
 }

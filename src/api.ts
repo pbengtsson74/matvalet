@@ -1,15 +1,17 @@
+import { acceptsOffers, assertMeals, availableOffers, defaultMealPreferences, mealDate, ownerMealPreferences, validMealPreferences, type MealPreferences, type MealPlanLimits } from '../supabase/functions/_shared/catalog/meal-preferences.ts'
 import { previewHome, previewIsAdmin, previewViewerActive, previewPendingInvites, previewHouseholdCommand, type PendingInvite, type InvitationDetails } from './households-preview'
 import { createClient } from '@supabase/supabase-js'
 import { isPreview, scheduleKey, householdSuffix, previewHousehold, storagePrefix } from './runtime'
 import { dateAt, decide, defaults, emptyPreferences, groceries, mondayOf, weekAt, type Ingredient, type Item, type Meal, type Preferences, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceRecipe, type PriceBook } from '../supabase/functions/_shared/pricing.ts'
-import { dishGroupOf, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError, type SelectionShortage } from './catalog/planner'
-import { pilotRecipe } from './catalog/catalog'
+import { dishGroupOf, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError, type SelectionShortage } from '../supabase/functions/_shared/catalog/planner.ts'
+import { pilotRecipe, restrictionMatches } from '../supabase/functions/_shared/catalog/catalog.ts'
 import { defaultSchedule, nextPlanningWeek, type Schedule } from '../supabase/functions/_shared/schedule.ts'
 import { fallback, fits, reserve } from '../supabase/functions/_shared/recipes.ts'
 
 export interface Snapshot {
   shortage?:SelectionShortage
+  mealPreferences?:MealPreferences
   pendingInvites?:PendingInvite[]; householdId?:string
   favorites?:Proposal[]; favoriteMember?:string; unmatchedHistory?:string[]
   canPlan?:boolean; archived?:boolean; replanning?:boolean; archivedPlans?:{id:string;savedAt:string}[]
@@ -42,6 +44,7 @@ interface ExampleWeek {
 }
 interface Example {
   settings: Settings; preferences: Preferences; weeks: Record<string,ExampleWeek>; next: number
+  mealPreferences?:MealPreferences
   ratings: Record<string,string>; name: string; pauses: string[]; prices?: PriceBook; favorites?:Record<string,string[]>; guestPreferences?:Preferences
 }
 export interface CommandResult {invitation?:InvitationDetails; token?:string; inviteId?:string; changed?:number; firstChanged?:string|null; lockedWeeks?:string[]}
@@ -100,6 +103,45 @@ function householdFavorites(state:Example,start:string,replanning=false) {
   return new Set(['you','guest'].flatMap(member=>state.favorites?.[member]??[]).filter(group=>!sameWeek.has(group)))
 }
 
+const mealPreferencesFor=(state:Example)=>state.mealPreferences??(isPreview&&previewHousehold===1?ownerMealPreferences:defaultMealPreferences)
+
+function currentMeals(week:ExampleWeek,meals:Pick<Meal,'day'|'proposal'>[]=week.meals) {
+  return meals.flatMap(meal=>{
+    const recipe=week.proposals.find(proposal=>proposal.id===meal.proposal)?.recipe
+    return recipe?[{day:meal.day,recipe}]:[]
+  })
+}
+
+function weekLimits(state:Example,start:string):MealPlanLimits {
+  const finalized=Object.entries(state.weeks).flatMap(([date,week])=>date!==start&&week.status==='ready'
+    ?currentMeals(week).map(meal=>({date:mealDate(date,meal.day),category:meal.recipe.category})):[])
+  return {start,preferences:mealPreferencesFor(state),finalized}
+}
+
+function matchesRestrictions(state:Example,week:ExampleWeek,recipe:Proposal['recipe']) {
+  const limits=[...state.settings.exclude,...(week.temporaryExclusions??[]),
+    ...householdPreferences(state).flatMap(preference=>[...preference.avoid,...preference.allergies])]
+    .map(limit=>limit.toLocaleLowerCase('sv').trim().replace(/^(?:allergi mot |intolerans mot )/,''))
+  const entry=planningCatalog.find(candidate=>candidate.id===recipe.catalogId&&candidate.version===recipe.catalogVersion)
+  return (!entry||!restrictionMatches(entry,limits).length)
+    &&fits(recipe,{...state.settings,exclude:limits,minutes:Infinity},[],[])
+}
+
+function visibleOffers(state:Example,week:ExampleWeek,start:string) {
+  const active=exampleDays(state,week,start).activeDays
+  const offers=week.proposals.filter(proposal=>active.includes(proposal.day))
+  return isPreview&&week.status!=='ready'
+    ?availableOffers(weekLimits(state,start),offers.filter(offer=>matchesRestrictions(state,week,offer.recipe)))
+    :offers
+}
+
+function assertExampleMeals(state:Example,week:ExampleWeek,limits:MealPlanLimits,offers:Pick<Proposal,'day'|'recipe'>[]) {
+  if(offers.some(offer=>!matchesRestrictions(state,week,offer.recipe))) {
+    throw new Error('Dagens rätt stämmer inte längre med hushållets allergier eller uteslutningar. Välj ett annat förslag.')
+  }
+  assertMeals(limits,offers)
+}
+
 function fillExampleWeek(state:Example,week:ExampleWeek,start:string) {
   if(week.status==='ready') return
   const days=exampleDays(state,week,start).activeDays.filter(day=>!week.proposals.some(p=>p.day===day))
@@ -107,10 +149,10 @@ function fillExampleWeek(state:Example,week:ExampleWeek,start:string) {
   try {
     const settings={...week.settings,days,exclude:[...week.settings.exclude,...(week.temporaryExclusions??[])]}
     if(isPreview) {
-      const kept=week.proposals
+      const kept=week.proposals.filter(proposal=>exampleDays(state,week,start).activeDays.includes(proposal.day))
       const slots=days.flatMap(day=>Array.from({length:settings.options},(_,slot)=>({day,slot})))
       const planned=planRecipes({settings,preferences:householdPreferences(state),history:exampleHistory(state,start).groups,
-        favorites:householdFavorites(state,start),slots,kept})
+        favorites:householdFavorites(state,start),slots,kept,limits:weekLimits(state,start)})
       week.proposals=[...kept,...planned.map(p=>({...p,id:crypto.randomUUID()}))].sort((a,b)=>a.day-b.day||a.slot-b.slot)
       week.error=null
       delete week.shortage
@@ -132,6 +174,7 @@ function fillExampleWeek(state:Example,week:ExampleWeek,start:string) {
 function finalizeExample(state: Example,week:ExampleWeek,start:string) {
   const active=exampleDays(state,week,start).activeDays
   const result=decide(week.proposals.filter(p=>active.includes(p.day)),week.ballots,['you','guest'],state.next)
+  if(isPreview) assertExampleMeals(state,week,weekLimits(state,start),currentMeals(week,result.meals))
   state.next=result.next
   week.finalizedGuest=isPreview?(previewHome()?.guest?.id??'guest'):'guest'
   week.meals=result.meals.map(meal=>({...meal,decider:meal.decider==='guest'?week.finalizedGuest:meal.decider==='you'?(previewHome()?.adminId??'you'):meal.decider,original:meal.proposal}))
@@ -154,7 +197,9 @@ function refreshUnvotedExampleWeek(state:Example,week:ExampleWeek,start:string) 
   const blocked=exampleHistory(state,start).groups
   const favorites=householdFavorites(state,start)
   const groups=week.proposals.map(p=>dishGroupOf(p.recipe))
-  if(week.proposals.every(p=>p.recipe.catalogId)
+  if(acceptsOffers(weekLimits(state,start),week.proposals.filter(p=>exampleDays(state,week,start).activeDays.includes(p.day)))
+    &&week.proposals.every(p=>matchesRestrictions(state,week,p.recipe))
+    &&week.proposals.every(p=>p.recipe.catalogId)
     && new Set(groups).size===groups.length
     && groups.every(group=>group!==undefined&&(!blocked.has(group)||favorites.has(group)))) return
   const fresh={...week,proposals:[],error:null}
@@ -228,18 +273,20 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
   if(!isPreview) history.set(dayKey(currentStart,-7),'ready')
   for(const [date,value] of Object.entries(state.weeks)) if(value.status==='ready'||value.archivedPlans?.length) history.set(date,'ready')
   for(const date of state.pauses) if(date<currentStart&&!history.has(mondayOf(date))) history.set(mondayOf(date),'paused')
+  const available=visibleOffers(state,week,start)
+  const hidden=week.status!=='ready'&&available.length<week.proposals.filter(offer=>plan.activeDays.includes(offer.day)).length
   return {
-    ...plan,temporaryExclusions:week.temporaryExclusions,
-    error:week.shortage||/^Det behövs \d+ olika rättgrupper, men bara/.test(week.error??'')?null:week.error,
+    ...plan,temporaryExclusions:week.temporaryExclusions,mealPreferences:isPreview?mealPreferencesFor(state):undefined,
+    error:week.shortage||/^Det behövs \d+ olika rättgrupper, men bara/.test(week.error??'')?null:week.error??(hidden?'Några förslag har blivit spärrade av hushållets inställningar eller en närliggande matsedel. Välj ett tillåtet alternativ.':null),
     shortage:week.shortage,meals:week.meals,items:week.items,
     archivedPlans:week.archivedPlans?.map(({id,savedAt})=>({id,savedAt})),settings:state.settings,ratings:state.ratings,preferences:favoriteMember==='guest'?(state.guestPreferences??emptyPreferences):state.preferences,
     pauseDates:state.pauses,start,currentStart,weekId:'example-'+start,family:home?.name??'Min familj',householdId:isPreview?'preview-'+previewHousehold:undefined,
     me:member==='guest'?(home?.guest?.id??'guest'):adminId,meName:member==='guest'?(home?.guest?.name??'Familjemedlem'):state.name,admin:member==='you',pendingInvites:isPreview&&member==='you'?previewPendingInvites():undefined,source:isPreview?'catalog':'reserve',attempts:0,
     ...(isPreview?{favorites,favoriteMember,unmatchedHistory:exampleHistory(state,start,true).unmatched}:{}),
     status:!plan.activeDays.length?'paused':week.status!=='ready'&&
-      (isPreview?plan.activeDays.some(day=>!week.proposals.some(p=>p.day===day)):!!week.error)?'waiting':week.status,
+      (isPreview?plan.activeDays.some(day=>!available.some(p=>p.day===day)):!!week.error)?'waiting':week.status,
     members:[{id:adminId,name:state.name,role:'admin',done:week.done.includes('you')},...(!isPreview||home?.guest?[{id:home?.guest?.id??'guest',name:home?.guest?.name??'Familjemedlem',role:'member' as const,done:week.done.includes('guest')}]:[])],
-    proposals:week.proposals.map(p=>!isPreview&&p.recipe.pricing?p:{...p,recipe:priceRecipe(p.recipe,isPreview?undefined:state.prices)}).filter(p=>plan.activeDays.includes(p.day)),
+    proposals:available.map(p=>!isPreview&&p.recipe.pricing?p:{...p,recipe:priceRecipe(p.recipe,isPreview?undefined:state.prices)}).filter(p=>plan.activeDays.includes(p.day)),
     ...exampleVotes(week,home?.guest?.id??'guest',adminId),
     history:[...history.entries()].map(([start,status])=>({start,status})).filter(entry=>entry.start!==start||!!week.archivedPlans?.length).sort((a,b)=>b.start.localeCompare(a.start)),
   }
@@ -305,7 +352,7 @@ export async function command(action: string, data: Record<string,unknown> = {})
       }
       return result
     }
-    if(isPreview&&!previewIsAdmin()&&['reset','favoriteMember','settings','close','demoGuest'].includes(action)) throw new Error('Bara hushållets administratör kan göra det.')
+    if(isPreview&&!previewIsAdmin()&&['reset','favoriteMember','settings','mealPreferences','close','demoGuest'].includes(action)) throw new Error('Bara hushållets administratör kan göra det.')
     if(isPreview&&(action==='demoGuest'||action==='favoriteMember')&&previewHome()?.guest?.id!=='guest') {
       throw new Error('Byt till medlemmens egen flik.')
     }
@@ -339,6 +386,12 @@ function exampleCommand(action:string,data:Record<string,unknown>):CommandResult
     writeExample(state)
     return {}
   }
+  if(action==='mealPreferences'){
+    if(!isPreview||!validMealPreferences(data.preferences)) throw new Error('Välj en giltig matpreferens för varje kategori.')
+    state.mealPreferences=data.preferences
+    writeExample(state)
+    return {}
+  }
   if(action==='pause') {
     const result=changeExamplePause(state,data)
     writeExample(state)
@@ -352,7 +405,7 @@ function exampleCommand(action:string,data:Record<string,unknown>):CommandResult
   switch (action) {
     case 'vote': {
       const day=Number(data.day)
-      if(week.status!=='open'||!active.includes(day)||!week.proposals.some(p=>p.day===day&&p.id===data.proposal)) throw new Error('Dagen är inte öppen för röstning.')
+      if(week.status!=='open'||!active.includes(day)||!visibleOffers(state,week,start).some(p=>p.day===day&&p.id===data.proposal)) throw new Error('Dagen är inte öppen för röstning.')
       if(week.ballots[member]?.[day]!==data.proposal) week.done=week.done.filter(done=>done!==member)
       week.ballots[member]={...week.ballots[member],[day]:String(data.proposal)}
       break
@@ -386,6 +439,13 @@ function exampleCommand(action:string,data:Record<string,unknown>):CommandResult
         throw new Error('Rätten finns inte i den här veckans matsedel.')
       if(isPreview&&typeof data.expected==='string'&&!week.meals.some(m=>m.day===data.day&&m.proposal===data.expected))
         throw new Error('Matsedeln har ändrats i en annan flik. Försök igen när vyn har uppdaterats.')
+      if(isPreview&&action==='replace'){
+        const proposed=week.proposals.find(proposal=>proposal.id===data.proposal)!
+        const limits=weekLimits(state,start)
+        limits.finalized.push(...currentMeals(week).filter(meal=>meal.day!==data.day)
+          .map(meal=>({date:mealDate(start,meal.day),category:meal.recipe.category})))
+        assertExampleMeals(state,week,limits,[proposed])
+      }
       const previous=week.meals.find(meal=>meal.day===data.day)?.proposal
       if(isPreview&&action==='replace'&&previous&&previous!==data.proposal) {
         week.previousFinalized=[...new Set([...(week.previousFinalized??[]),previous])]
@@ -449,7 +509,7 @@ function generateExample(requested?:string,change?:RecipeChange) {
   const state=readExample()
   const start=requested?mondayOf(requested):weekAt(new Date(),state.settings.release)
   const week=getExampleWeek(state,start,!isPreview)
-  if(isPreview&&change?.version!==undefined&&change.version!==proposalVersion(week.proposals.filter(p=>exampleDays(state,week,start).activeDays.includes(p.day)))) {
+  if(isPreview&&change?.version!==undefined&&change.version!==proposalVersion(visibleOffers(state,week,start))) {
     throw new Error('Veckans förslag har ändrats i en annan flik. Försök igen när vyn har uppdaterats.')
   }
   const active=exampleDays(state,week,start).activeDays
@@ -477,7 +537,7 @@ function generateExample(requested?:string,change?:RecipeChange) {
   const replaced=scoped?week.proposals.filter(p=>p.day===day&&(slot===undefined||p.slot===slot)):[]
   const replacements=isPreview
     ? planRecipes({settings:filterSettings,preferences:householdPreferences(state),history:exampleHistory(state,start,!!replan).groups,
-      favorites:householdFavorites(state,start,!!replan),slots:selection,kept,replaced})
+      favorites:householdFavorites(state,start,!!replan),slots:selection,kept,replaced,limits:weekLimits(state,start)})
     : fallback({...filterSettings,days:selected,options:count},[state.preferences],
       scoped||replan?week.proposals.map(p=>p.recipe.name):[],start,state.prices,!!replan||(scoped&&slot===undefined))
       .map((recipe,i)=>({...selection[i],recipe}))

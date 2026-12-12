@@ -89,6 +89,9 @@ test('syntetiska hushåll skapas, bjuder in och återkallar åtkomst',async({pag
     await expect(member.getByRole('button',{name:button,exact:true})).toHaveCount(0)
   }
   await expect(member.getByRole('region',{name:'Gemensamma matval'})).toContainText('Max tillagningstid')
+  const preferences=member.getByRole('region',{name:'Matpreferenser',exact:true})
+  await expect(preferences.getByText('Hushållets administratör kan ändra matpreferenserna.')).toBeVisible()
+  await expect(preferences.getByRole('combobox')).toHaveCount(0)
   await expect(member.getByRole('button',{name:'Spara mina notiser'})).toBeVisible()
   await ownHousehold.getByLabel('Hushållsnamn').fill('Pilothushållet redigerat')
   await ownHousehold.getByRole('button',{name:'Spara hushållsnamn'}).click()
