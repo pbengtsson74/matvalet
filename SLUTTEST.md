@@ -1,6 +1,8 @@
-# Manuellt sluttest för Bengtssons Matval – v1.0.0, etapp 1
+# Manuellt sluttest för Bengtssons Matval – v1.0.0
 
-Kör efter godkänd driftsättning på två fysiska telefoner med de två befintliga kontona. Använd [publiceringsadressen](https://pbengtsson74.github.io/matvalet/). Bocka av först när du själv har kontrollerat resultatet.
+Bocka av först när du själv har kontrollerat resultatet. Prova navigering och familjeflöde på Android, iPhone och Chromebook.
+
+Börja i den [isolerade förhandsvisningen](https://pbengtsson74.github.io/matvalet/preview/) med syntetiska data. Använd **Inställningar → Testdata → Återställ förhandsvisningen** för att börja om. Använd två fysiska telefoner och två befintliga konton för kontroll av inloggning, synkronisering, riktig AI och prisdata först i en separat godkänd miljö för v1.0.0.
 
 ## Installation och familj
 
@@ -27,3 +29,33 @@ Kör efter godkänd driftsättning på två fysiska telefoner med de två befint
 - [ ] Kontrollera att Supabase, Cloudflare Workers AI och GitHub fortfarande används inom gratisnivåernas gränser.
 
 De automatiserade testerna verifierar avvisade AI-svar med mockad tjänst och testar reservrecepten separat. Reservtestet ovan använder samma reservrecept i den driftsatta appen utan att ändra några tjänstehemligheter.
+
+
+## Design, navigering och PWA
+
+- [ ] Kontrollera namn, appikon, navigering och läsbara receptkort på mobil och Chromebook. Växla mellan ljust, mörkt och systemtema. Ladda om och kontrollera att temat sparats.
+- [ ] Installera även förhandsvisningen. Kontrollera att den öppnar under `/matvalet/preview/` med eget app-id och att återställning av testdata bara påverkar den förhandsvisningen.
+- [ ] Öppna den installerade appen igen. Kontrollera beständig inloggning med riktiga konton i den godkända miljön och att en återkallad session leder tillbaka till inloggningen.
+
+## Veckor, planeringsuppehåll och historik
+
+- [ ] Välj en rätt och kontrollera att den visas direkt i **Mina val** och finns kvar efter omladdning. Bekräfta och använd **Ändra val** innan den andra personen har bekräftat. Kontrollera att du behöver bekräfta på nytt.
+- [ ] Pausa en enskild dag i nästa vecka och kontrollera att **Överhoppad** visas, att dagen räknas bort från röstningsförloppet och att pausen finns kvar efter omladdning.
+- [ ] Fastställ aktuell vecka. Försök pausa den och kontrollera att låsningen förklaras. Pausa hela nästa vecka och kontrollera pausläget, 0 kr i planerad kostnad och att inga inköp planeras.
+- [ ] Pausa flera veckor över ett årsskifte och kontrollera veckonummer och datum. Återaktivera och kontrollera att planerade dagar återkommer. Kontrollera även att ändringen syns för båda kontona i den godkända tvåkontomiljön.
+- [ ] Öppna **Historik** och kontrollera tidigare matsedlar och sparade röstningsresultat.
+
+## Fastställda val och kostnad
+
+- [ ] Kontrollera ett kort där ditt val vann och ett där familjemedlemmens val vann. Kontrollera veckodag, exempelbild, aktuell rätt, portioner, uppskattat portionspris och den enda åtgärden **Visa recept**.
+- [ ] Öppna **Röstningsdetaljer** och kontrollera att sektionen är infälld före öppning. Kontrollera ursprunglig röst, ursprunglig vinnare, om ditt val vann och vem som hade utslagsrösten när den användes.
+- [ ] Välj **Byt rätt** i matsedeln. Kontrollera **Ändrad efter omröstning**, aktuell rätt och recept i Mina val, omräknad veckokostnad samt uppdaterad handlingslista. Kontrollera efter omladdning att den historiska rösten finns kvar.
+- [ ] Jämför portionspris och veckokostnad. Kontrollera märkning och källa för aktuellt, äldre och reservprisunderlag. Verifiera verklig Primat-täckning för Örnsköldsvik i godkänd miljö med en gratisnyckel. Kontrollera att användbar kostnad visas även när prisuppdateringen uteblir.
+
+## Handlingslista och butiksexport
+
+- [ ] Prova att lägga till, ändra och ta bort en egen vara. Markera en annan vara som **Finns redan hemma**, dölj klara varor och prova den vanliga kopieringen av handlingslistan.
+- [ ] Öppna **Handla → Handla hos Willys eller Coop** när veckan är fastställd. Bocka av en vara och markera en annan som hemma. Båda ska saknas i standardexporten och visas när **Bara varor som återstår att köpa** avmarkeras.
+- [ ] Kopiera butikslistan och klistra in den i ett tomt textfält. Kontrollera svenska produktnamn, en vara per rad, summerade kompatibla enheter och att pausade dagar samt utbytta recept inte bidrar med gamla mängder.
+- [ ] Välj **Öppna Willys** och **Öppna Coop**. Kontrollera att rätt webbplats öppnas i en ny flik. Sök efter en vara hos respektive butik om webbplatsen är åtkomlig.
+- [ ] Återgå till Handla och ladda om. Kontrollera att namn, mängder, avbockningar, hemmamarkeringar och egna varor finns kvar efter exporten.

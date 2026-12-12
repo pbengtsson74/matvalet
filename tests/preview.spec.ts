@@ -107,8 +107,16 @@ test('isolerad förhandsvisning visar rätt vecka, pauser, ursprunglig röst och
   expect(remaining).not.toBe('')
   await exportDialog.getByLabel('Bara varor som återstår att köpa').uncheck()
   await expect(exportField).not.toHaveValue(remaining)
-  await expect(exportDialog.getByRole('link',{name:'Öppna Willys'})).toHaveAttribute('href','https://www.willys.se/')
-  await expect(exportDialog.getByRole('link',{name:'Öppna Coop'})).toHaveAttribute('href','https://www.coop.se/handla/')
+  for (const [store,url] of [['Willys','https://www.willys.se/'],['Coop','https://www.coop.se/handla/']]) {
+    const link=exportDialog.getByRole('link',{name:'Öppna '+store})
+    await expect(link).toHaveAttribute('href',url)
+    const respond=async (route:import('@playwright/test').Route)=>route.fulfill({body:store})
+    await page.context().route(url,respond)
+    const [opened]=await Promise.all([page.context().waitForEvent('page'),link.click()])
+    await expect(opened).toHaveURL(url)
+    await opened.close()
+    await page.context().unroute(url,respond)
+  }
   await page.context().grantPermissions(['clipboard-read','clipboard-write'])
   const complete=await exportField.inputValue()
   await exportDialog.getByRole('button',{name:'Kopiera butikslistan'}).click()
