@@ -31,3 +31,35 @@ it('behåller fungerande priser vid avbrott och slutar vid 429',async()=>{
   expect(calls).toBe(1)
   expect(await collectPrices('fixture',old,async()=>{throw new Error('offline')})).toEqual(old)
 })
+
+it('prioriterar lokala provpriser, faller tillbaka nationellt och håller anropstaket',async()=>{
+  const requests:URL[]=[]
+  const result=await collectPrices('fixture',{},async input=>{
+    const url=new URL(String(input))
+    requests.push(url)
+    if(url.pathname.endsWith('/resolve')) return Response.json({stores:[
+      {key:'ica:local',tier:'full',city:'Örnsköldsvik'},
+      {key:'coop:offer',tier:'offers_only',city:'Örnsköldsvik'},
+      {key:'willys:far',tier:'full',city:'Annan ort',km:50},
+    ]})
+    const name=url.searchParams.get('q')
+    const local=url.searchParams.has('stores')
+    const packages=(regular:number)=>[1,2].map(n=>({name,available:true,gtin:String(n),amount:500,unit:'g',prices:{regular}}))
+    return Response.json({data:name==='nötfärs'&&local?packages(60):name==='potatis'&&!local?packages(10):[]})
+  })
+  expect(result['nötfärs']).toMatchObject({area:'local',sek:120,unit:'kg'})
+  expect(result.potatis).toMatchObject({area:'national',sek:20,unit:'kg'})
+  expect(requests.filter(url=>url.searchParams.has('stores')).every(url=>url.searchParams.get('stores')==='ica:local')).toBe(true)
+  expect(requests.some(url=>url.searchParams.get('q')==='nötfärs'&&!url.searchParams.has('stores'))).toBe(false)
+  expect(requests).toHaveLength(45)
+})
+
+it('avslutar vid 401 och inte använder produkter utan läsbar vikt eller jämförpris',async()=>{
+  let calls=0
+  expect(await collectPrices('fixture',{},async()=>{
+    calls++
+    return new Response(null,{status:401})
+  })).toEqual({})
+  expect(calls).toBe(1)
+  expect(typicalPrice([1,2].map(n=>({name:'Potatis',available:true,gtin:String(n),amount:0,unit:'g',prices:{regular:19}})),'potatis','kg',18)).toBeNull()
+})

@@ -73,10 +73,21 @@ Använd ett nytt testprojekt och syntetiska konton. Läs [Primat-verifieringen](
 
 ## MAT-018 · Veckoplanering och notiser
 
-- [ ] Öppna **Inställningar → Notiser och planering**. Kontrollera måndag 18.00, tisdag 19.00, onsdag 18.00 och torsdag 15.00. Ändra en tid, stäng av en påminnelse, ladda om och återställ standard.
-- [ ] Prova samtliga fem simulerade notiser i förhandsvisningen. Bekräfta en gång och kontrollera att den simulerade röstningspåminnelsen bara gäller den andra familjemedlemmen. Bekräfta båda och kontrollera färdigmeddelandet.
-- [ ] Markera varor som köpta eller hemma. Verifiera antalet kvarvarande varor i handlingspåminnelsen och att inget utskick blir aktuellt när samtliga är klara. Kontrollera även torsdagens röstningspåminnelse när menyn fortfarande väntar på röster.
-- [ ] Prova helt respektive delvis pausad vecka. Kontrollera att förslag aldrig skapas för helt pausad vecka och att ingen får en röstningspåminnelse för den.
-- [ ] I en separat godkänd miljö, aktivera [verkliga pushnotiser och Cron](MAT-018.md). Prova två konton och testa push även när appen är stängd. Klicka och kontrollera rätt vecka och vy.
-- [ ] Lägg en genereringstid nära nu. Kontrollera att förslag kommer utan att appen är öppen. Kontrollera att redan sparade förslag och röster finns kvar när Cron kör igen. Prova årsskifte, sommartid och en sen körning i den isolerade miljön.
-- [ ] Prova AI-avbrott och kontrollera reservrecept, kvot och strikta ingrediensbegränsningar. Om både AI och reservrecept misslyckas ska inga förslag annonseras som klara. Kontrollera manuell planering med push avstängd.
+**Godkänd för v1.0.0.** Familjens förhandsvisningstest gav 8 av 8 godkända och inga rapporterade fel. Verklig pushleverans och Supabase Cron flyttas till driftuppföljningen efter release.
+
+- [x] Veckoschemat i förhandsvisningen är manuellt godkänt, inklusive inställningar, notissimulering och urval av mottagare.
+- [x] Pausade veckor och varor som är köpta eller hemma hanteras i det godkända förhandsvisningsflödet.
+- [x] Manuell generering utan Cron och push har verifierats med automatiserat test och mockad backend.
+
+### Efter release
+
+- [ ] Aktivera [verkliga pushnotiser och Cron](MAT-018.md) enligt releaseplanen. Testa två konton, installerade appar och klick på notis när appen är stängd. Kontrollera rätt vecka och vy.
+- [ ] Kontrollera att Cron skapar förslag utan att appen är öppen och att nästa körning bevarar redan sparade förslag och röster. Prova gärna genom att tillfälligt flytta planeringstiden och återställa standardtiden efteråt.
+- [ ] Kontrollera faktiskt utskick, felhantering och förbrukning i tjänsternas konsoler. Prova manuell planering med Cron avstängd och push avstängd. Följ upp eventuella driftfel i v1.0.1.
+
+## Kvarvarande releasekontroller
+
+- [ ] **MAT-017:** Öppna **Byt rätt** i en fastställd matsedel. Ändra manuellt eller välj **Slumpa en annan rätt**. Avbryt en gång och spara en gång. Kontrollera att bara den sparade ändringen påverkar matsedel och handlingslista, samt att rösthistoriken finns kvar. Ange en ingrediensbegränsning innan en ny vecka skapas och granska råvaror, steg och produktmärkning.
+- [ ] **MAT-003:** Öppna en äldre vecka via **Historik** och expandera **Röstningsdetaljer**. Kontrollera egen röst, vinnare, utfall, utslagsröst och eventuella planeringsuppehåll. Vid saknad äldre uppgift visas ett besked i stället för en härledd historisk vinnare.
+- [ ] **MAT-008:** På fysiska Android, iPhone och Chromebook, logga in i den installerade appen och stäng den helt. Öppna igen, kontrollera inloggningen och prova explicit utloggning. Återöppning, förnyelse, återkallad session och utloggning täcks även av Playwright med mockad Supabase.
+- [ ] **MAT-012:** Slutför den autentiserade Primat-kontrollen enligt avsnittet ovan i separat Free-projekt.

@@ -150,7 +150,7 @@ function ChoiceSummary({state,onEdit,onRecipe,historical=false}: {state:Snapshot
         const selected=state.proposals.find(p=>p.id===state.votes[day])
         const meal=state.meals.find(item=>item.day===day)
         const current=state.proposals.find(p=>p.id===meal?.proposal)
-        const winningId=meal?.original??meal?.proposal
+        const winningId=meal?.original
         const winner=state.proposals.find(p=>p.id===winningId)
         const canEdit=!!onEdit&&!paused&&state.proposals.some(p=>p.day===day)
         if(current&&meal&&!paused) return <li key={day} className="panel choice-day choice-day-final">
@@ -159,7 +159,7 @@ function ChoiceSummary({state,onEdit,onRecipe,historical=false}: {state:Snapshot
             <span className="choice-weekday">{days[day]}</span>
             <h3>{current.recipe.name}</h3>
             <small>{meal.portions} portioner · Ca {money(recipeCost(current.recipe,meal.portions)/meal.portions)} per portion</small>
-            {current.id!==winningId&&<small>Ändrad efter omröstning</small>}
+            {winningId&&current.id!==winningId&&<small>Ändrad efter omröstning</small>}
             <button className="text-button" onClick={()=>onRecipe(current,meal.portions)}>Visa recept</button>
           </div>
           <details className="choice-vote-details">
@@ -167,7 +167,7 @@ function ChoiceSummary({state,onEdit,onRecipe,historical=false}: {state:Snapshot
             <dl>
               <dt>Min ursprungliga röst</dt><dd>{selected?.recipe.name??'Ingen röst registrerad'}</dd>
               <dt>Vinnande maträtt</dt><dd>{winner?.recipe.name??'Uppgift saknas'}</dd>
-              {selected&&<><dt>Vann mitt val?</dt><dd>{selected.id===winningId?'Ja':'Nej'}</dd></>}
+              {selected&&<><dt>Vann mitt val?</dt><dd>{!winningId?'Uppgift saknas':selected.id===winningId?'Ja':'Nej'}</dd></>}
               {meal.decider&&<><dt>Utslagsröst</dt><dd>{state.members.find(m=>m.id===meal.decider)?.name??'Familjemedlem'}</dd></>}
             </dl>
           </details>
@@ -261,6 +261,9 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,home}: {state:Snaps
 function MenuView({state,busy,run,onRecipe,onVote,onArchive}: {state:Snapshot;busy:boolean;run:Run;onRecipe:OpenRecipe;onVote:()=>void;onArchive?:()=>void}) {
   const [editing,setEditing]=useState<number>()
   const [replacement,setReplacement]=useState('')
+  const dayProposals=state.proposals.filter(p=>p.day===editing)
+  const currentProposal=state.meals.find(meal=>meal.day===editing)?.proposal
+  const alternateProposals=dayProposals.filter(p=>p.id!==currentProposal)
   const total=state.meals.reduce((sum,meal)=>{
     const proposal=state.proposals.find(p=>p.id===meal.proposal)
     return sum+(proposal?recipeCost(proposal.recipe,meal.portions):0)
@@ -289,9 +292,13 @@ function MenuView({state,busy,run,onRecipe,onVote,onArchive}: {state:Snapshot;bu
     {onArchive&&<ChoiceSummary state={state} onRecipe={onRecipe} historical/>}
     <PriceNote proposals={state.proposals.filter(p=>state.meals.some(m=>m.proposal===p.id))}/>
     {onArchive&&<button className="secondary archive-back" onClick={onArchive}><ArrowLeft size={17}/> Till veckohistoriken</button>}
-    {editing!==undefined&&<Modal title="Byt maträtt" close={()=>setEditing(undefined)}><h2>Byt rätt för {lower(days[editing])}</h2><p>Familjens matsedel och handlingslista uppdateras.</p>
-      <label>Maträtt<select value={replacement} onChange={e=>setReplacement(e.target.value)}>{state.proposals.filter(p=>p.day===editing).map(p=><option key={p.id} value={p.id}>{p.recipe.name}</option>)}</select></label>
-      <div className="dialog-actions"><button className="secondary" onClick={()=>setEditing(undefined)}>Avbryt</button><button className="primary" disabled={busy||state.meals.find(m=>m.day===editing)?.proposal===replacement} onClick={async()=>{if(await run('replace',{day:editing,proposal:replacement,confirmed:true})) setEditing(undefined)}}>Spara ändring</button></div>
+    {editing!==undefined&&<Modal title="Byt maträtt" close={()=>setEditing(undefined)}><h2>Byt rätt för {lower(days[editing])}</h2><p>Familjens matsedel och handlingslista uppdateras när du sparar. Kontrollera alltid receptets ingredienser och produktmärkning vid allergi.</p>
+      <label>Maträtt<select value={replacement} onChange={e=>setReplacement(e.target.value)}>{dayProposals.map(p=><option key={p.id} value={p.id}>{p.recipe.name}</option>)}</select></label>
+      <button className="secondary" disabled={busy||!alternateProposals.length} onClick={()=>{
+        const pool=alternateProposals.length>1?alternateProposals.filter(p=>p.id!==replacement):alternateProposals
+        setReplacement(pool[Math.floor(Math.random()*pool.length)].id)
+      }}>Slumpa en annan rätt</button>
+      <div className="dialog-actions"><button className="secondary" onClick={()=>setEditing(undefined)}>Avbryt</button><button className="primary" disabled={busy||currentProposal===replacement} onClick={async()=>{if(await run('replace',{day:editing,proposal:replacement,confirmed:true})) setEditing(undefined)}}>Spara ändring</button></div>
     </Modal>}
   </>
 }
