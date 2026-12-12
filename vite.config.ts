@@ -64,7 +64,33 @@ self.addEventListener("fetch", event => {
   } else if (assets.includes(event.request.url)) {
     event.respondWith(caches.open(cacheName).then(cache => cache.match(event.request, { ignoreVary: true })).then(response => response || fetch(event.request)));
   }
-});` })
+});${mode === 'preview' ? '' : `
+self.addEventListener("push", event => {
+  let payload;
+  try { payload = event.data?.json(); } catch { return; }
+  if (!payload || typeof payload.title !== "string" || typeof payload.body !== "string") return;
+  event.waitUntil(self.registration.showNotification(payload.title, {
+    body: payload.body, icon: new URL("icon-192.png", self.registration.scope).href,
+    data: { url: payload.url }
+  }));
+});
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const scope = new URL(self.registration.scope);
+    let target;
+    try { target = new URL(event.notification.data?.url ?? scope.href, scope); } catch { target = scope; }
+    if (target.origin !== scope.origin || target.pathname !== scope.pathname) target = scope;
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const window = windows.find(client => new URL(client.url).pathname === scope.pathname);
+    if (window) {
+      const updated = await window.navigate(target.href);
+      if (updated) return updated.focus();
+    }
+    return self.clients.openWindow(target.href);
+  })());
+});`
+}` })
     },
   }],
   test: { include: ['tests/**/*.test.ts'], testTimeout: 25000 },

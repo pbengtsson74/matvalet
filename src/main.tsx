@@ -6,6 +6,7 @@ import { dateAt, days, groups, isoWeek, mondayOf, scale, units, type Item, type 
 import { priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.ts'
 import { fallbackFood, foodImage } from './food'
 import { listsokList, storeList } from './store-export'
+import { Notifications, disconnectPush, dispatchReady, canPlan } from './notifications'
 import { isPreview, storagePrefix } from './runtime'
 import './style.css'
 
@@ -82,7 +83,7 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
       <button className="primary" disabled={busy}>{signedIn?'Fortsätt':register?'Skapa konto':'Logga in'} <ArrowRight size={17}/></button>
     </form>
     {!signedIn && import.meta.env.VITE_OPEN_SIGNUP==='true' && <button className="text-button" onClick={()=>{setRegister(!register);setMessage('')}}>{register?'Tillbaka till inloggning':'Ny här? Skapa ett konto'}</button>}
-    {signedIn && <button className="text-button" onClick={()=>void supabase?.auth.signOut()}>Logga ut</button>}
+    {signedIn && <button className="text-button" onClick={()=>void disconnectPush().finally(()=>supabase?.auth.signOut())}>Logga ut</button>}
   </main></div>
 }
 
@@ -216,7 +217,7 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,home}: {state:Snaps
     {state.status==='paused' ? <Empty icon={<CalendarDays/>} title="Planeringsuppehåll" description="Veckan har inga aktiva middagsdagar och kostnaden är 0 kr. Planeringen återupptas efter uppehållet."/>
     : state.status==='ready' ? <Empty icon={<CircleCheck/>} title="Matsedeln är klar!" description="Se vilka rätter som vann och öppna veckans recept."><button className="primary" onClick={onMenu}>Se matsedeln <ArrowRight size={17}/></button></Empty>
     : state.status==='generating' ? <Empty icon={<LoaderCircle className="spin"/>} title="Förbereder veckans förslag" description="Det kan ta upp till en minut. Förslagen visas här när de är klara."/>
-    : state.status==='waiting' ? <Empty icon={<CookingPot/>} title="Väntar på matförslag" description={state.error??'Veckans förslag skapas när appen öppnas efter veckans släpp.'}>{(state.admin&&(demo||state.start===state.currentStart)) && <button className="primary" disabled={busy} onClick={onGenerate}>Skapa förslag <ArrowRight size={17}/></button>}</Empty>
+    : state.status==='waiting' ? <Empty icon={<CookingPot/>} title="Väntar på matförslag" description={state.error??'Veckans förslag väntar på schemalagd eller manuell planering.'}>{(state.admin&&canPlan(state.start)) && <button className="primary" disabled={busy} onClick={onGenerate}>Skapa förslag <ArrowRight size={17}/></button>}</Empty>
     : done && (home||!editing) ? <Empty icon={<UsersRound/>} title="Dina val är sparade" description="Du kan ändra dina val tills båda har bekräftat. Öppna Mina val för att ändra en dag.">
       <div className="member-status">{state.members.map(m=><span key={m.id}>{m.done?<CircleCheck size={16}/>:<Clock3 size={16}/>} {m.name} · {m.done?'Klar':'Väntar'}</span>)}</div>
       {demo && <button className="primary" disabled={busy} onClick={async()=>{if(await run('demoGuest')) onMenu()}}>Prova familjemedlemmens röst <ArrowRight size={17}/></button>}
@@ -488,7 +489,6 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
         <div className="fields-grid"><label>Förslag per dag<select value={config.options} onChange={e=>patch('options',+e.target.value)}><option value="2">2</option><option value="3">3</option></select></label>
           {numeric('dinner','Middagsportioner',1,15)}{numeric('boxes','Extra matlådor',0,15)}{numeric('minutes','Max tillagningstid (min)',5,120)}
           {numeric('avoidWeeks','Undvik upprepning (veckor)',0,8)}
-          <label>Nya förslag från<select value={config.release} onChange={e=>patch('release',+e.target.value)}>{days.map((d,i)=><option value={i} key={d}>{d}</option>)}</select></label>
         </div>
         <label>Uteslut ingredienser<input value={excluded} onChange={e=>setExcluded(e.target.value)}/></label>
         <label className="check-label"><input type="checkbox" checked={config.budget} onChange={e=>patch('budget',e.target.checked)}/> Budgetläge, prioritera cirka 35 kr per portion</label>
@@ -501,15 +501,16 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
     {state.admin&&<section className="settings-card panel"><h2><CalendarDays size={23}/> Veckans röstning</h2>
       <p>{state.attempts} av 3 AI-försök använda den här veckan.</p>
       {state.error&&<p role="status">{state.error}</p>}
-      <div className="settings-actions"><button className="secondary" disabled={busy||(!demo&&state.start!==state.currentStart)||state.status==='paused'||state.status==='ready'||state.status==='generating'||Object.keys(state.votes).length>0} onClick={()=>setRegenerate(true)}>Skapa nya förslag</button><button className="secondary" disabled={busy||state.status!=='open'} onClick={()=>setClosing(true)}>Avsluta röstningen</button></div>
+      <div className="settings-actions"><button className="secondary" disabled={busy||!canPlan(state.start)||state.status==='paused'||state.status==='ready'||state.status==='generating'||Object.keys(state.votes).length>0} onClick={()=>setRegenerate(true)}>Skapa nya förslag</button><button className="secondary" disabled={busy||state.status!=='open'} onClick={()=>setClosing(true)}>Avsluta röstningen</button></div>
     </section>}
     <section className="settings-card panel"><h2>Installera Bengtssons Matval</h2><p><strong>Android</strong> Öppna Chrome-menyn och välj Installera app eller Lägg till på startskärmen.</p><p><strong>iPhone</strong> Öppna i Safari, tryck på Dela och välj Lägg till på hemskärmen.</p></section>
+    <Notifications state={state} notice={notice} onWeek={onWeek}/>
     <PlanningPause key={state.start} state={state} busy={busy} run={run} notice={notice} onWeek={onWeek}/>
     {demo&&<section className="settings-card panel"><h2>Simulerat prisunderlag</h2><p>Prova uppdatering, äldre priser, reservvärden och API-avbrott med testdata.</p><div className="settings-actions">
       {[['fresh','Uppdaterade testpriser'],['stale','Äldre testpriser'],['reserve','Reservvärden'],['error','Simulera API-avbrott']].map(([scenario,label])=><button key={scenario} className="secondary" disabled={busy} onClick={async()=>{if(await run('demoPrices',{scenario}))notice(scenario==='error'?'API-avbrott. Senast sparade underlag används.':'Testpriser uppdaterade.')}}>{label}</button>)}
     </div></section>}
     {isPreview&&<section className="settings-card panel"><h2>Testdata</h2><p>Börja om med en ny syntetisk omröstning. Sparade testveckor och uppehåll rensas i den här webbläsaren.</p><button className="secondary" disabled={busy} onClick={()=>void run('reset').then(result=>{if(result)notice('Förhandsvisningen återställdes.')})}>Återställ förhandsvisningen</button></section>}
-    {!demo&&<button className="text-button quiet" disabled={busy} onClick={()=>void supabase?.auth.signOut()}>Logga ut</button>}
+    {!demo&&<button className="text-button quiet" disabled={busy} onClick={()=>void disconnectPush().finally(()=>supabase?.auth.signOut())}>Logga ut</button>}
     {closing&&<Modal title="Avsluta röstningen" close={()=>setClosing(false)}><h2>Avsluta röstningen?</h2><p>Matsedeln skapas från de val som finns. Dagar utan röster får ett automatiskt valt alternativ.</p><div className="dialog-actions"><button className="secondary" onClick={()=>setClosing(false)}>Avbryt</button><button className="primary" disabled={busy} onClick={async()=>{if(await run('close',{confirmed:true})){setClosing(false);onMenu()}}}>Avsluta och skapa matsedel</button></div></Modal>}
     {regenerate&&<Modal title="Skapa nya förslag" close={()=>setRegenerate(false)}><h2>Skapa nya förslag?</h2><p>Det går att ersätta förslagen innan någon har röstat. Ett AI-anrop räknas som ett av veckans försök.</p><div className="dialog-actions"><button className="secondary" onClick={()=>setRegenerate(false)}>Avbryt</button><button className="primary" onClick={()=>{setRegenerate(false);onGenerate()}}>Skapa förslag</button></div></Modal>}
   </>
@@ -534,7 +535,6 @@ function App() {
     return themeModes.find(m=>m===saved)??'system'
   })
   const seq=useRef(0)
-  const launched=useRef('')
   const scrollOnNavigate = () => window.scrollTo({top:0,behavior:'instant'})
   const refresh = async (week=targetRef.current) => {
     const current=++seq.current
@@ -557,7 +557,7 @@ function App() {
         if(event==='SIGNED_OUT') {
           sessionStorage.removeItem(inviteKey); localStorage.removeItem(themeKey); setTheme('system')
         }
-        ++seq.current; setState(null);setRequested(undefined);setArchive(undefined);setRecipe(undefined);setLoading(false);setError('');setNotice('');launched.current=''
+        ++seq.current; setState(null);setRequested(undefined);setArchive(undefined);setRecipe(undefined);setLoading(false);setError('');setNotice('')
       } else if(event!=='TOKEN_REFRESHED') setLoading(true)
       setAuthenticated(!!session)
       if(session && event!=='TOKEN_REFRESHED') window.setTimeout(()=>void refresh(undefined),0)
@@ -577,15 +577,6 @@ function App() {
     return ()=>{window.clearInterval(poll);window.removeEventListener('focus',update);window.removeEventListener('storage',update);window.removeEventListener('online',update)}
   // Refresh uses the current history selection.
   },[authenticated,target])
-  useEffect(()=>{
-    if(state?.status==='paused') launched.current=''
-    if(!state||demo||state.status!=='waiting'||state.error||state.start!==state.currentStart) return
-    const generationKey=state.start+':'+(state.activeDays??[]).join(',')
-    if(launched.current===generationKey) return
-    launched.current=generationKey
-    void generate().then(()=>refresh()).catch(()=>setError('Matförslagen kunde inte hämtas. Försök igen under Inställningar.'))
-  // A generation is attempted once per week per active session. The database handles concurrent clients.
-  },[state])
   useEffect(()=>{
     if(!notice) return
     const id=window.setTimeout(()=>setNotice(''),4500)
@@ -625,7 +616,7 @@ function App() {
     setBusy(true);setError('')
     try {
       const result=await command(action,{start:state?.start,...data})
-      if(action==='pause') launched.current=''
+      if(action==='confirm'&&!demo) void dispatchReady()
       await refresh()
       if(action==='reset') {navigate('home');selectWeek()}
       return result

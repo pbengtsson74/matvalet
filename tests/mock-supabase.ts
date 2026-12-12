@@ -42,6 +42,7 @@ createServer(async(req,res)=>{
     if(url.pathname==='/rest/v1/rpc/mat_snapshot') return respond(200,await read(db,actor,body.requested??undefined))
     if(url.pathname==='/rest/v1/rpc/mat_command') return respond(200,await rpc(db,actor,body.action,body.data))
     if(url.pathname==='/functions/v1/generate'){
+      if(body.mode) return respond(200,{sent:0})
       const c=await claim(db,actor,body.manual===true)
       if(c)await publish(db,c)
       return respond(200,{status:c?'open':'unchanged'})

@@ -62,7 +62,7 @@ export function mondayOf(date: string) {
 export function isoWeek(start: string) {
   const d = dateAt(start, 3)
   const year = d.getUTCFullYear()
-  return { year, week: Math.ceil(((+d - Date.UTC(year,0,1))/86400000+1)/7) }
+  return { year, week: Math.floor((+d - Date.UTC(year,0,1))/604800000)+1 }
 }
 export function decide(proposals: Proposal[], votes: Record<string,Record<number,string>>, members: string[], next: number) {
   const meals: Meal[] = []

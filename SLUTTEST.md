@@ -70,3 +70,13 @@ Använd ett nytt testprojekt och syntetiska konton. Läs [Primat-verifieringen](
 - [ ] Kontrollera att en godkänd generering startar uppdateringen när minst sju dagar gått. Generera samtidigt med två testkonton och verifiera en prisreservation och högst 45 anrop. Kontrollera även att upprepade genereringar under spärrtiden ger noll Primat-anrop.
 - [ ] Simulera 401, 429 och nätverksavbrott. Verifiera att matplaneringen fortsätter med senast fungerande prisunderlag eller reservpriser. Kontrollera nationell reservväg när lokal data saknas samt filtrering av extremvärden, dubbletter och ogiltiga förpackningar.
 - [ ] Kontrollera länken till Primat, datum för prisunderlaget och eventuell reservmärkning på recept och matsedel. Jämför appens hämtningstid med produktens bekräftelsedatum.
+
+## MAT-018 · Veckoplanering och notiser
+
+- [ ] Öppna **Inställningar → Notiser och planering**. Kontrollera måndag 18.00, tisdag 19.00, onsdag 18.00 och torsdag 15.00. Ändra en tid, stäng av en påminnelse, ladda om och återställ standard.
+- [ ] Prova samtliga fem simulerade notiser i förhandsvisningen. Bekräfta en gång och kontrollera att den simulerade röstningspåminnelsen bara gäller den andra familjemedlemmen. Bekräfta båda och kontrollera färdigmeddelandet.
+- [ ] Markera varor som köpta eller hemma. Verifiera antalet kvarvarande varor i handlingspåminnelsen och att inget utskick blir aktuellt när samtliga är klara. Kontrollera även torsdagens röstningspåminnelse när menyn fortfarande väntar på röster.
+- [ ] Prova helt respektive delvis pausad vecka. Kontrollera att förslag aldrig skapas för helt pausad vecka och att ingen får en röstningspåminnelse för den.
+- [ ] I en separat godkänd miljö, aktivera [verkliga pushnotiser och Cron](MAT-018.md). Prova två konton och testa push även när appen är stängd. Klicka och kontrollera rätt vecka och vy.
+- [ ] Lägg en genereringstid nära nu. Kontrollera att förslag kommer utan att appen är öppen. Kontrollera att redan sparade förslag och röster finns kvar när Cron kör igen. Prova årsskifte, sommartid och en sen körning i den isolerade miljön.
+- [ ] Prova AI-avbrott och kontrollera reservrecept, kvot och strikta ingrediensbegränsningar. Om både AI och reservrecept misslyckas ska inga förslag annonseras som klara. Kontrollera manuell planering med push avstängd.

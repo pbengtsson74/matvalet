@@ -43,6 +43,7 @@ function readExample(): Example {
     return migrated
   } catch {
     localStorage.removeItem(dataKey)
+    localStorage.removeItem(storagePrefix+'-schedule')
     return emptyExample()
   }
 }
@@ -172,6 +173,7 @@ export async function command(action: string, data: Record<string,unknown> = {})
   if(action==='reset') {
     if(!isPreview) throw new Error('Återställning kan bara användas i förhandsvisningen.')
     localStorage.removeItem(dataKey)
+    localStorage.removeItem(storagePrefix+'-schedule')
     return {}
   }
   const state=readExample()
@@ -236,7 +238,7 @@ export async function command(action: string, data: Record<string,unknown> = {})
 }
 export async function generate(manual = false, requested?: string) {
   if(supabase) {
-    const {error}=await supabase.functions.invoke('generate',{body:{manual}})
+    const {error}=await supabase.functions.invoke('generate',{body:{manual,requested}})
     if(error) throw new Error('Matförslagen kunde inte hämtas. Försök igen under Inställningar.')
     return
   }
