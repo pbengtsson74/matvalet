@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, CookingPot, History, House, Leaf, ListChecks, LoaderCircle, Plus, Settings as Gear, Settings2, ShoppingBasket, UsersRound, Utensils, X } from 'lucide-react'
-import { command, demo, generate, snapshot, supabase, type CommandResult, type RecipeChange, type Snapshot } from './api'
+import { archivedPlan, command, demo, generate, snapshot, supabase, type CommandResult, type RecipeChange, type Snapshot } from './api'
 import { dateAt, days, groups, isoWeek, mondayOf, scale, units, type Item, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.ts'
 import { fallbackFood, foodImage } from './food'
@@ -229,7 +229,11 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onChange,home}: {st
     {state.status==='paused' ? <Empty icon={<CalendarDays/>} title="Planeringsuppehåll" description="Veckan har inga aktiva middagsdagar och kostnaden är 0 kr. Planeringen återupptas efter uppehållet."/>
     : state.status==='ready' ? <Empty icon={<CircleCheck/>} title="Matsedeln är klar!" description="Se vilka rätter som vann och öppna veckans recept."><button className="primary" onClick={onMenu}>Se matsedeln <ArrowRight size={17}/></button></Empty>
     : state.status==='generating' ? <Empty icon={<LoaderCircle className="spin"/>} title="Förbereder veckans förslag" description="Det kan ta upp till en minut. Förslagen visas här när de är klara."/>
-    : state.status==='waiting' ? <Empty icon={<CookingPot/>} title="Väntar på matförslag" description={state.error??'Veckans förslag väntar på schemalagd eller manuell planering.'}>{(state.admin&&canPlan(state.start)) && <button className="primary" disabled={busy} onClick={onGenerate}>Skapa förslag <ArrowRight size={17}/></button>}</Empty>
+    : state.status==='waiting' ? <Empty icon={<CookingPot/>} title="Väntar på matförslag"
+      description={state.error??(!state.admin?'Bara familjens administratör kan generera matförslag. När de är klara kan ni båda rösta.':
+        !(state.canPlan??canPlan(state.start))?'Manuell planering gäller innevarande och kommande veckor inom planeringsperioden.':'Du kan generera veckans förslag här, även utan automatisk planering.')}>
+      {state.admin&&(state.canPlan??canPlan(state.start))&&<button className="primary" disabled={busy} onClick={onGenerate}>Generera matförslag <ArrowRight size={17}/></button>}
+    </Empty>
     : done && (home||!editing) ? <Empty icon={<UsersRound/>} title="Dina val är sparade" description="Du kan ändra dina val tills båda har bekräftat. Öppna Mina val för att ändra en dag.">
       <div className="member-status">{state.members.map(m=><span key={m.id}>{m.done?<CircleCheck size={16}/>:<Clock3 size={16}/>} {m.name} · {m.done?'Klar':'Väntar'}</span>)}</div>
       {demo && <button className="primary" disabled={busy} onClick={async()=>{if(await run('demoGuest')) onMenu()}}>Prova familjemedlemmens röst <ArrowRight size={17}/></button>}
@@ -255,11 +259,11 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onChange,home}: {st
             </button>
             <div className="proposal-actions">
               <button className="recipe-link" aria-label={'Visa recept för '+p.recipe.name} onClick={()=>onRecipe(p)}>Visa recept <ChevronRight size={15}/></button>
-              {state.admin&&canPlan(state.start)&&!preferred&&<button className="text-button" aria-label={'Byt förslag för '+p.recipe.name} disabled={busy} onClick={()=>setRecipeChange({day,slot:p.slot})}>Byt förslag</button>}
+              {state.admin&&(state.canPlan??canPlan(state.start))&&!preferred&&<button className="text-button" aria-label={'Byt förslag för '+p.recipe.name} disabled={busy} onClick={()=>setRecipeChange({day,slot:p.slot})}>Byt förslag</button>}
             </div>
           </article>
         })}</div>
-        {state.admin&&canPlan(state.start)&&<div className="settings-actions">
+        {state.admin&&(state.canPlan??canPlan(state.start))&&<div className="settings-actions">
           <button className="secondary" disabled={busy||!!preferred} onClick={()=>setRecipeChange({day})}>Slumpa nya förslag för dagen</button>
           <button className="secondary" disabled={busy||completed>0} onClick={()=>{setTemporary((state.temporaryExclusions??[]).join(', '));setRecipeChange({exclusions:[]})}}>Tillfälliga uteslutningar</button>
         </div>}
@@ -290,7 +294,9 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onChange,home}: {st
   </>
 }
 
-function MenuView({state,busy,run,onRecipe,onVote,onArchive}: {state:Snapshot;busy:boolean;run:Run;onRecipe:OpenRecipe;onVote:()=>void;onArchive?:()=>void}) {
+function MenuView({state,busy,run,onRecipe,onVote,onArchive,onReplan,onRevision}: {state:Snapshot;busy:boolean;run:Run;onRecipe:OpenRecipe;onVote:()=>void;onArchive?:()=>void;onReplan:(ackPurchased:boolean)=>Promise<boolean>;onRevision:(id:string)=>void}) {
+  const [confirmReplan,setConfirmReplan]=useState(false)
+  const purchased=state.items.filter(item=>item.checked&&!item.deleted).length
   const [editing,setEditing]=useState<number>()
   const [replacement,setReplacement]=useState('')
   const dayProposals=state.proposals.filter(p=>p.day===editing)
@@ -304,7 +310,7 @@ function MenuView({state,busy,run,onRecipe,onVote,onArchive}: {state:Snapshot;bu
   const active=state.start===state.currentStart
   const ended=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeZone:'Europe/Stockholm'}).format(dateAt(state.start,6))<today
   return <>
-    <PageTitle label={active?'Veckans plan':ended?'Avslutad vecka':'Tidigare plan'} title="Matsedel" description="Veckans valda middagar, recept och uppskattade kostnad." aside={<WeekPill start={state.start}/>}/>
+    <PageTitle label={state.archived?'Tidigare planering':active?'Veckans plan':ended?'Avslutad vecka':'Tidigare plan'} title="Matsedel" description="Veckans valda middagar, recept och uppskattade kostnad." aside={<WeekPill start={state.start}/>}/>
     {!state.meals.length?<Empty icon={<CalendarDays/>} title={state.status==='paused'?'Planeringsuppehåll':'Matsedeln är inte klar än'} description={state.status==='paused'?'De överhoppade dagarna visas i veckans översikt.':'Matsedeln visas när familjens röstning är avslutad.'}><button className="primary" onClick={onVote}>Till röstningen <ArrowRight size={16}/></button></Empty>
       :<><div className="menu-total panel"><span><CalendarDays size={22}/> Veckans uppskattade kostnad</span><strong>ca {money(total)}</strong></div>
       <div className="recipe-list">{state.meals.map(m=>{
@@ -318,12 +324,30 @@ function MenuView({state,busy,run,onRecipe,onVote,onArchive}: {state:Snapshot;bu
           <h3>{p.recipe.name}</h3><div className="meta"><span><Clock3 size={15}/> {p.recipe.minutes} min</span><span><UsersRound size={15}/> {m.portions} port.</span><span>ca {money(recipeCost(p.recipe,m.portions))}</span></div>
           <p className="result-note">{modified?'Ändrad · Ursprungligt val: '+original.recipe.name+' · ':''}{m.reason}{m.decider?' · '+(state.members.find(v=>v.id===m.decider)?.name??'Familjemedlem'):''}</p>
           {state.results.length>0&&<details className="result-details"><summary>Visa röster</summary>{state.results.filter(v=>v.day===m.day).map(v=><div key={v.user}>{state.members.find(u=>u.id===v.user)?.name} · {state.proposals.find(pr=>pr.id===v.proposal)?.recipe.name}</div>)}</details>}
-        </div><div className="meal-actions"><button className="text-button" onClick={()=>onRecipe(p,m.portions)}>Visa recept <ChevronRight size={15}/></button>{!ended&&<button className="text-button quiet" onClick={()=>{setReplacement(p.id);setEditing(m.day)}}>Byt rätt</button>}</div></article>
+        </div><div className="meal-actions"><button className="text-button" onClick={()=>onRecipe(p,m.portions)}>Visa recept <ChevronRight size={15}/></button>{!ended&&!state.archived&&!state.replanning&&<button className="text-button quiet" onClick={()=>{setReplacement(p.id);setEditing(m.day)}}>Byt rätt</button>}</div></article>
       })}</div>{state.source==='reserve'&&<div className="source-note"><Leaf size={17}/> Veckans matsedel kommer från reservrecepten i Bengtssons Matval.</div>}</>}
     {state.pausedDays?.length?<p className="pause-note">Överhoppade dagar: {state.pausedDays.map(d=>days[d]).join(', ')}</p>:null}
     {onArchive&&<ChoiceSummary state={state} onRecipe={onRecipe} historical/>}
     <PriceNote proposals={state.proposals.filter(p=>state.meals.some(m=>m.proposal===p.id))}/>
     {onArchive&&<button className="secondary archive-back" onClick={onArchive}><ArrowLeft size={17}/> Till veckohistoriken</button>}
+    {onArchive&&!state.archived&&!!state.archivedPlans?.length&&<section className="history panel" aria-label="Tidigare planeringar">
+      <h2>Tidigare planeringar</h2>{state.archivedPlans.map((plan,index)=><button className="history-row" key={plan.id} onClick={()=>onRevision(plan.id)}>
+        Tidigare planering {state.archivedPlans!.length-index} · {dateFmt.format(new Date(plan.savedAt))} <ChevronRight size={16}/>
+      </button>)}
+    </section>}
+    {!onArchive&&state.status==='ready'&&state.activeDays?.length!==0&&(state.canPlan??canPlan(state.start))&&<div className="settings-actions">
+      {state.replanning?<p role="status">Förbereder en ny planering. Den tidigare matsedeln finns kvar tills förslagen är klara.</p>
+       :state.admin?<button className="text-button quiet" disabled={busy} onClick={()=>setConfirmReplan(true)}>Planera om veckan</button>
+       :<p className="form-note">Bara familjens administratör kan planera om veckan.</p>}
+      {state.error&&<p role="status">{state.error}</p>}
+    </div>}
+    {confirmReplan&&<Modal title="Planera om veckan" close={()=>setConfirmReplan(false)}>
+      <h2>Planera om veckan?</h2>
+      <p>När nya förslag är klara sparas den gamla matsedeln och rösterna i Historik. Båda behöver rösta på nytt. Receptvarorna räknas om när den nya matsedeln fastställs. Egna varor finns kvar.</p>
+      {purchased>0&&<p className="allergy-note">Det finns redan avbockade inköp ({purchased}). Kontrollera vad som har köpts innan ni använder den nya listan.</p>}
+      <div className="dialog-actions"><button className="secondary" disabled={busy} onClick={()=>setConfirmReplan(false)}>Avbryt</button>
+        <button className="primary" disabled={busy} onClick={()=>{setConfirmReplan(false);void onReplan(purchased>0)}}>Bekräfta omplanering</button></div>
+    </Modal>}
     {editing!==undefined&&<Modal title="Byt maträtt" close={()=>setEditing(undefined)}><h2>Byt rätt för {lower(days[editing])}</h2><p>Familjens matsedel och handlingslista uppdateras när du sparar. Kontrollera alltid receptets ingredienser och produktmärkning vid allergi.</p>
       <label>Maträtt<select value={replacement} onChange={e=>setReplacement(e.target.value)}>{dayProposals.map(p=><option key={p.id} value={p.id}>{p.recipe.name}</option>)}</select></label>
       <button className="secondary" disabled={busy||!alternateProposals.length} onClick={()=>{
@@ -347,7 +371,7 @@ function HistoryView({state,onWeek}: {state:Snapshot;onWeek:(date:string)=>void}
 function RecipeDialog({p,initial,state,busy,run,close}: {p:Proposal;initial:number;state:Snapshot;busy:boolean;run:Run;close:()=>void}) {
   const [portions,setPortions]=useState(initial)
   const [saving,setSaving]=useState(false)
-  const winner=state.meals.find(m=>m.proposal===p.id)
+  const winner=state.archived?undefined:state.meals.find(m=>m.proposal===p.id)
   const weekOpen=dateAt(state.start,7).getTime()+12*3600000>Date.now()
   return <Modal title={p.recipe.name} close={close}><div className="recipe-cover"><FoodPhoto recipe={p.recipe}/></div><span className="eyebrow">{p.recipe.category}</span><h2>{p.recipe.name}</h2><p>{p.recipe.description}</p>
     <div className="meta"><span><Clock3 size={17}/> {p.recipe.minutes} min</span><span>{p.recipe.price<=35?'Budgetvänlig':'Högre prisnivå'} · ca {money(p.recipe.price)} per portion</span><span>{p.recipe.lunchbox?'Passar som matlåda':'Ät helst nylagat'}</span></div>
@@ -540,7 +564,7 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
     {state.admin&&<section className="settings-card panel"><h2><CalendarDays size={23}/> Veckans röstning</h2>
       <p>{state.attempts} av 3 AI-försök använda den här veckan.</p>
       {state.error&&<p role="status">{state.error}</p>}
-      <div className="settings-actions"><button className="secondary" disabled={busy||!canPlan(state.start)||state.status==='paused'||state.status==='ready'||state.status==='generating'||Object.keys(state.votes).length>0} onClick={()=>setRegenerate(true)}>Skapa nya förslag</button><button className="secondary" disabled={busy||state.status!=='open'} onClick={()=>setClosing(true)}>Avsluta röstningen</button></div>
+      <div className="settings-actions"><button className="secondary" disabled={busy||!(state.canPlan??canPlan(state.start))||state.status==='paused'||state.status==='ready'||state.status==='generating'||Object.keys(state.votes).length>0} onClick={()=>setRegenerate(true)}>{state.status==='waiting'?'Generera matförslag':'Skapa nya förslag'}</button><button className="secondary" disabled={busy||state.status!=='open'} onClick={()=>setClosing(true)}>Avsluta röstningen</button></div>
     </section>}
     <section className="settings-card panel"><h2>Installera Bengtssons Matval</h2><p><strong>Android</strong> Öppna Chrome-menyn och välj Installera app eller Lägg till på startskärmen.</p><p><strong>iPhone</strong> Öppna i Safari, tryck på Dela och välj Lägg till på hemskärmen.</p></section>
     <Notifications state={state} notice={notice} onWeek={onWeek}/>
@@ -561,6 +585,7 @@ function App() {
   const [state,setState]=useState<Snapshot|null>(()=>null)
   const [requested,setRequested]=useState(readWeekParameter)
   const [archive,setArchive]=useState<string>()
+  const [revision,setRevision]=useState<Snapshot>()
   const [view,setView]=useState<View>(()=>validView(location.hash.slice(1))?location.hash.slice(1) as View:'home')
   const target=view==='history'?archive:requested
   const targetRef=useRef(target)
@@ -596,7 +621,7 @@ function App() {
         if(event==='SIGNED_OUT') {
           sessionStorage.removeItem(inviteKey); localStorage.removeItem(themeKey); setTheme('system')
         }
-        ++seq.current; setState(null);setRequested(undefined);setArchive(undefined);setRecipe(undefined);setLoading(false);setError('');setNotice('')
+        ++seq.current; setState(null);setRequested(undefined);setArchive(undefined);setRevision(undefined);setRecipe(undefined);setLoading(false);setError('');setNotice('')
       } else if(event!=='TOKEN_REFRESHED') setLoading(true)
       setAuthenticated(!!session)
       if(session && event!=='TOKEN_REFRESHED') window.setTimeout(()=>void refresh(undefined),0)
@@ -624,7 +649,7 @@ function App() {
   useEffect(()=>{
     const onHash=()=>{
       const next=location.hash.slice(1)
-      if(validView(next)){setView(next);setRequested(readWeekParameter());setArchive(undefined);setRecipe(undefined);scrollOnNavigate()}
+      if(validView(next)){setView(next);setRequested(readWeekParameter());setArchive(undefined);setRevision(undefined);setRecipe(undefined);scrollOnNavigate()}
     }
     window.addEventListener('hashchange',onHash)
     return ()=>window.removeEventListener('hashchange',onHash)
@@ -636,6 +661,7 @@ function App() {
     else url.searchParams.delete('week')
     url.hash=next
     history.replaceState(null,'',url)
+    setRevision(undefined)
     if(next==='history') setArchive(undefined)
     setRequested(week)
     setView(next);setRecipe(undefined);setError('')
@@ -674,6 +700,20 @@ function App() {
     catch(problem){setError(problem instanceof Error?problem.message:'Det gick inte att ändra förslagen.');return false}
     finally{setBusy(false)}
   }
+  async function replan(ackPurchased:boolean) {
+    const saved=await changeRecipes({replan:{confirmed:true,ackPurchased}})
+    if(saved) navigate('vote')
+    return saved
+  }
+  async function viewRevision(id:string) {
+    if(!archive) return
+    try {
+      const saved=await archivedPlan(archive,id)
+      if(targetRef.current!==archive) return
+      setRevision(saved);scrollOnNavigate()
+    }
+    catch(problem){setError(problem instanceof Error?problem.message:'Den tidigare planeringen kunde inte hämtas.')}
+  }
   const openRecipe:OpenRecipe=(p,portions)=>setRecipe({p,portions:portions??p.recipe.portions})
   if (!state && loading) return <div className="startup"><Brand/><LoaderCircle className="spin" aria-label="Laddar Bengtssons Matval"/></div>
   if (!state && error) return <div className="startup"><Brand/><p role="alert">{error}</p><button className="primary" onClick={()=>void refresh()}>Försök igen</button></div>
@@ -697,15 +737,15 @@ function App() {
           : <>
         {view!=='history'&&view!=='settings'&&<WeekNavigation state={state} onWeek={selectWeek}/>}
         {(view==='vote'||(view==='home'&&state.status!=='ready'))&&<VoteView key={state.start+state.weekId} state={state} home={view==='home'} busy={busy} run={run} onMenu={()=>navigate('home')} onRecipe={openRecipe} onGenerate={()=>void generateNow()} onChange={changeRecipes}/>}
-        {(view==='menu'||(view==='home'&&state.status==='ready')||(view==='history'&&!!archive&&archive===state.start))&&<MenuView key={state.start} state={state} busy={busy} run={run} onRecipe={openRecipe} onVote={()=>navigate('vote')} onArchive={view==='history'?()=>{setArchive(undefined);scrollOnNavigate()}:undefined}/>}
-        {view==='history'&&(!archive||archive!==state.start)&&<HistoryView state={state} onWeek={d=>{setArchive(d);scrollOnNavigate()}}/>}
+        {(view==='menu'||(view==='home'&&state.status==='ready')||(view==='history'&&!!archive&&archive===state.start))&&<MenuView key={state.start+String(!!revision)} state={revision??state} busy={busy} run={run} onRecipe={openRecipe} onVote={()=>navigate('vote')} onReplan={replan} onRevision={id=>void viewRevision(id)} onArchive={view==='history'?()=>{if(revision)setRevision(undefined);else setArchive(undefined);scrollOnNavigate()}:undefined}/>}
+        {view==='history'&&(!archive||archive!==state.start)&&<HistoryView state={state} onWeek={d=>{setRevision(undefined);setArchive(d);scrollOnNavigate()}}/>}
         {view==='shop'&&<ShopView state={state} busy={busy} run={run} onMenu={()=>navigate('menu')} notice={setNotice}/>}
         {view==='settings'&&<SettingsView onWeek={week=>navigate('vote',{week:week===state.currentStart?undefined:week})} state={state} busy={busy} run={run} theme={theme} setTheme={setTheme} onGenerate={()=>void generateNow()} onMenu={()=>navigate('menu')} notice={setNotice}/>}
         </>}
       </main>
     </div>
     {notice&&<div className="toast" role="status"><CircleCheck size={19}/>{notice}</div>}
-    {recipe&&<RecipeDialog p={recipe.p} initial={recipe.portions} state={state} busy={busy} run={run} close={()=>setRecipe(undefined)}/>}
+    {recipe&&<RecipeDialog p={recipe.p} initial={recipe.portions} state={revision??state} busy={busy} run={run} close={()=>setRecipe(undefined)}/>}
   </div>
 }
 

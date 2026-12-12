@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { fallback } from '../supabase/functions/_shared/recipes.ts'
 import type { Preferences, Settings } from '../supabase/functions/_shared/domain.ts'
 
-export async function makeDb() {
+export async function makeDb(through?:string) {
   const db=new PGlite({extensions:{pgcrypto}})
   await db.exec(`
     create role anon;
@@ -18,11 +18,14 @@ export async function makeDb() {
     $$;
     grant usage on schema auth to anon,authenticated,service_role;
   `)
+  await migrateDb(db,undefined,through)
+  return db
+}
+export async function migrateDb(db:PGlite,after?:string,through?:string) {
   const migrations = new URL('../supabase/migrations/', import.meta.url)
   for (const migration of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {
-    await db.exec(await readFile(new URL(migration, migrations), 'utf8'))
+    if((!after||migration>after)&&(!through||migration<=through)) await db.exec(await readFile(new URL(migration, migrations), 'utf8'))
   }
-  return db
 }
 export type Db = Awaited<ReturnType<typeof makeDb>>
 export async function query<T>(db:Db,role:string,user:string|null,statement:string,params:unknown[]=[]) {

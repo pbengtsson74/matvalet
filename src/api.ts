@@ -5,6 +5,7 @@ import { priceRecipe, type PriceBook } from '../supabase/functions/_shared/prici
 import { fallback, fits, reserve } from '../supabase/functions/_shared/recipes.ts'
 
 export interface Snapshot {
+  canPlan?:boolean; archived?:boolean; replanning?:boolean; archivedPlans?:{id:string;savedAt:string}[]
   me: string; meName: string; admin: boolean; family: string
   settings: Settings; preferences: Preferences; members: {id:string;name:string;done:boolean}[]
   start: string; currentStart: string; weekId: string | null
@@ -19,6 +20,7 @@ export const supabase = url && token ? createClient(url,token,{auth:{persistSess
 export const demo = !supabase
 const dataKey = storagePrefix + '-example-v1'
 interface ExampleWeek {
+  archivedPlans?:{id:string;savedAt:string;state:ExampleWeek}[]
   temporaryExclusions?:string[]; settings: Settings; ballots: Record<string,Record<number,string>>; done: string[]
   status: Snapshot['status']; proposals: Proposal[]; meals: Snapshot['meals']; items: Item[]; error: string | null
 }
@@ -112,10 +114,10 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
     plan.activeDays=[]
   }
   const history=new Map([[dayKey(currentStart,-7),'ready'],[dayKey(currentStart,-14),'paused']])
-  for(const [date,value] of Object.entries(state.weeks)) if(value.status==='ready') history.set(date,'ready')
+  for(const [date,value] of Object.entries(state.weeks)) if(value.status==='ready'||value.archivedPlans?.length) history.set(date,'ready')
   for(const date of state.pauses) if(date<currentStart&&!history.has(mondayOf(date))) history.set(mondayOf(date),'paused')
   return {
-    ...week,...plan,settings:state.settings,ratings:state.ratings,preferences:state.preferences,
+    ...week,...plan,archivedPlans:week.archivedPlans?.map(({id,savedAt})=>({id,savedAt})),settings:state.settings,ratings:state.ratings,preferences:state.preferences,
     pauseDates:state.pauses,start,currentStart,weekId:'example-'+start,family:'Min familj',
     me:'you',meName:state.name,admin:true,source:'reserve',attempts:0,
     status:!plan.activeDays.length?'paused':week.error&&week.status!=='ready'?'waiting':week.status,
@@ -123,7 +125,7 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
     proposals:week.proposals.map(p=>p.recipe.pricing?p:{...p,recipe:priceRecipe(p.recipe,state.prices)}).filter(p=>plan.activeDays.includes(p.day)),
     votes:week.ballots.you??{},
     results:week.done.length===2?Object.entries(week.ballots).flatMap(([user,v])=>Object.entries(v).map(([d,proposal])=>({user,day:+d,proposal}))):[],
-    history:[...history.entries()].map(([start,status])=>({start,status})).filter(week=>week.start!==start).sort((a,b)=>b.start.localeCompare(a.start)),
+    history:[...history.entries()].map(([start,status])=>({start,status})).filter(entry=>entry.start!==start||!!week.archivedPlans?.length).sort((a,b)=>b.start.localeCompare(a.start)),
   }
 }
 
@@ -236,7 +238,21 @@ export async function command(action: string, data: Record<string,unknown> = {})
   writeExample(state)
   return {}
 }
-export interface RecipeChange {day?:number;slot?:number;exclusions?:string[]}
+export async function archivedPlan(start:string,revision:string):Promise<Snapshot> {
+  if(supabase) {
+    const {data,error}=await supabase.rpc('mat_archived_plan',{revision})
+    if(error) throw new Error('Den tidigare planeringen kunde inte hämtas.')
+    return data as Snapshot
+  }
+  const saved=readExample().weeks[start]?.archivedPlans?.find(plan=>plan.id===revision)?.state
+  if(!saved) throw new Error('Den tidigare planeringen kunde inte hämtas.')
+  const base=makeExampleSnapshot(start)
+  return {...base,archived:true,status:'ready',items:saved.items,meals:saved.meals,proposals:saved.proposals,
+    members:base.members.map(member=>({...member,done:saved.done.includes(member.id)})),
+    votes:saved.ballots.you??{},results:saved.done.length===2?Object.entries(saved.ballots)
+      .flatMap(([user,votes])=>Object.entries(votes).map(([day,proposal])=>({user,day:+day,proposal}))):[]}
+}
+export interface RecipeChange {day?:number;slot?:number;exclusions?:string[];replan?:{confirmed:true;ackPurchased:boolean}}
 export async function generate(manual = false, requested?: string, change?:RecipeChange) {
   if(supabase) {
     const {data,error}=await supabase.functions.invoke('generate',{body:{manual,requested,change}})
@@ -245,6 +261,7 @@ export async function generate(manual = false, requested?: string, change?:Recip
       throw new Error(problem?.error??'Matförslagen kunde inte hämtas. Försök igen under Inställningar.')
     }
     if(data?.error) throw new Error(data.error)
+    if(change?.replan&&data?.status!=='open') throw new Error('Omplaneringen slutfördes inte. Den tidigare matsedeln finns kvar.')
     return
   }
   const state=readExample()
@@ -255,17 +272,30 @@ export async function generate(manual = false, requested?: string, change?:Recip
   const day=change?.day
   const slot=change?.slot
   const scoped=day!==undefined
-  if(week.status==='ready'||Object.values(week.ballots).some(votes=>scoped?!!votes[day]:Object.keys(votes).length>0)) {
+  const replan=change?.replan
+  if(replan&&(week.status!=='ready'||(!replan.ackPurchased&&week.items.some(item=>item.checked&&!item.deleted)))) {
+    throw new Error('Bekräfta omplaneringen och eventuella avbockade inköp.')
+  }
+  if(!replan&&(week.status==='ready'||Object.values(week.ballots).some(votes=>scoped?!!votes[day]:Object.keys(votes).length>0))) {
     throw new Error(scoped?'Dagens förslag är låsta eftersom någon redan har röstat.':'Veckan har redan röster eller en färdig matsedel.')
   }
   if(scoped&&(!active.includes(day)||!week.proposals.some(p=>p.day===day&&(slot===undefined||p.slot===slot)))) throw new Error('Välj ett befintligt förslag på en aktiv dag.')
   const exclusions=change?.exclusions??week.temporaryExclusions??[]
-  const settings=scoped?week.settings:state.settings
+  const settings=scoped||replan?week.settings:state.settings
   const selected=scoped?[day]:active
   const count=slot===undefined?settings.options:1
   const kept=scoped?week.proposals.filter(p=>p.day!==day||(slot!==undefined&&p.slot!==slot)):[]
   const recipes=fallback({...settings,days:selected,options:count,exclude:[...settings.exclude,...exclusions]},
-    [state.preferences],scoped?week.proposals.map(p=>p.recipe.name):[],start,state.prices,scoped&&slot===undefined)
+    [state.preferences],scoped||replan?week.proposals.map(p=>p.recipe.name):[],start,state.prices,!!replan||(scoped&&slot===undefined))
+  if(replan) {
+    const {archivedPlans,...previous}=week
+    week.archivedPlans=[{id:crypto.randomUUID(),savedAt:new Date().toISOString(),state:structuredClone(previous)},...(archivedPlans??[])]
+    week.status='open'
+    week.ballots={}
+    week.done=[]
+    week.meals=[]
+    week.items=week.items.filter(item=>item.manual)
+  }
   week.proposals=[...kept,...selected.flatMap((day,index)=>recipes.slice(index*count,(index+1)*count)
     .map((recipe,i)=>({id:crypto.randomUUID(),day,slot:slot??i,recipe})))].sort((a,b)=>a.day-b.day||a.slot-b.slot)
   week.settings=settings

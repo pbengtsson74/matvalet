@@ -122,17 +122,26 @@ Deno.serve(async request=>{
     } catch {return reply(503,{error:'Notiser kunde inte behandlas.'})}
   }
   const requested=typeof body?.requested==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(body.requested)?body.requested:null
-  const args={actor:user.id,manual:body?.manual===true,has_ai:hasAI}
+  if(body?.manual!==true) return reply(400,{error:'Välj manuell generering i veckovyn.'})
+  const args={actor:user.id,manual:true,has_ai:hasAI}
   const scoped=body?.change!==undefined
-  if(scoped&&(!requested||!args.manual||!body.change||typeof body.change!=='object')) return reply(400,{error:'Ogiltig receptändring.'})
-  const {data,error}=scoped
-    ?await service.rpc('mat_claim_recipes',{...args,requested,scheduled:false,
-      change_day:body.change.day??null,change_slot:body.change.slot??null,exclusions:body.change.exclusions??null})
-    :requested
-      ?await service.rpc('mat_claim_for_week',{...args,requested,scheduled:false})
-      :await service.rpc('mat_claim',args)
-  if(error) return reply(403,{error:scoped&&error.code==='P0001'?error.message:'Du har inte behörighet att skapa förslag.'})
-  if(!data) return scoped?reply(409,{error:'Recepten kan inte ändras just nu.'}):reply(200,{status:'unchanged'})
+  if(scoped&&(!requested||!body.change||typeof body.change!=='object')) return reply(400,{error:'Ogiltig receptändring.'})
+  const replan=body?.change?.replan
+  if(replan!==undefined&&(replan?.confirmed!==true||typeof replan.ackPurchased!=='boolean'
+    ||body.change.day!==undefined||body.change.slot!==undefined||body.change.exclusions!==undefined)) {
+    return reply(400,{error:'Bekräfta omplaneringen av veckan.'})
+  }
+  const {data,error}=replan
+    ?await service.rpc('mat_claim_week_plan',{...args,requested,scheduled:false,
+      change_day:null,change_slot:null,exclusions:null,replan_ack:replan.ackPurchased})
+    :scoped
+      ?await service.rpc('mat_claim_recipes',{...args,requested,scheduled:false,
+        change_day:body.change.day??null,change_slot:body.change.slot??null,exclusions:body.change.exclusions??null})
+      :requested
+        ?await service.rpc('mat_claim_for_week',{...args,requested,scheduled:false})
+        :await service.rpc('mat_claim',args)
+  if(error) return reply(403,{error:error.code==='P0001'?error.message:'Du har inte behörighet att skapa förslag.'})
+  if(!data) return reply(409,{error:'Veckans förslag kan inte ändras just nu. Kontrollera veckans status.'})
   const result=await publish(data as Claim)
   return reply(result.status,result.body)
 })

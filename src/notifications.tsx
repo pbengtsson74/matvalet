@@ -10,7 +10,7 @@ const key=storagePrefix+'-schedule'
 const defaults=():Config=>({schedule:defaultSchedule,kinds:[...notices],endpoints:[]})
 export function canPlan(start:string) {
   const next=nextPlanningWeek()
-  return demo||start===next||start===dateAt(next,-7).toISOString().slice(0,10)
+  return start>=dateAt(next,-7).toISOString().slice(0,10)&&start<=dateAt(next,721).toISOString().slice(0,10)
 }
 async function configure(input:Record<string,unknown>={}):Promise<Config> {
   if(!supabase) {

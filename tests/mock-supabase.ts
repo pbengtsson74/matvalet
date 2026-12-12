@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { claim, makeDb, newUser, publish, read, rpc } from './db.ts'
+import { claim, makeDb, newUser, publish, query, read, rpc, type Claim } from './db.ts'
 
 const db=await makeDb()
 const refreshTokens=new Map<string,string>()
@@ -40,10 +40,16 @@ createServer(async(req,res)=>{
     if(!account||!actor)return respond(401,{code:'PGRST301',message:'Logga in'})
     if(url.pathname==='/auth/v1/logout') return respond(204,{})
     if(url.pathname==='/rest/v1/rpc/mat_snapshot') return respond(200,await read(db,actor,body.requested??undefined))
+    if(url.pathname==='/rest/v1/rpc/mat_archived_plan') return respond(200,await query(db,'authenticated',actor,'select public.mat_archived_plan($1) value',[body.revision]))
     if(url.pathname==='/rest/v1/rpc/mat_command') return respond(200,await rpc(db,actor,body.action,body.data))
     if(url.pathname==='/functions/v1/generate'){
       if(body.mode) return respond(200,{sent:0})
-      const c=await claim(db,actor,body.manual===true)
+      const c=body.requested
+        ?await query<Claim|null>(db,'service_role',null,
+          'select public.mat_claim_week_plan($1,$2,false,$3,false,$4,$5,$6,$7) value',
+          [actor,body.manual===true,body.requested,body.change?.day??null,body.change?.slot??null,
+            body.change?.exclusions??null,body.change?.replan?.confirmed===true?body.change.replan.ackPurchased:null])
+        :await claim(db,actor,body.manual===true)
       if(c)await publish(db,c)
       return respond(200,{status:c?'open':'unchanged'})
     }
