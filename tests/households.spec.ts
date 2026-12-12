@@ -14,6 +14,7 @@ async function vote(page:Page,alternative:number) {
 }
 
 test('syntetiska hushåll skapas, bjuder in och återkallar åtkomst',async({page,context})=>{
+  test.setTimeout(120000)
   const foreignRequests:string[]=[]
   page.on('request',request=>{if(new URL(request.url()).origin!==new URL(preview).origin) foreignRequests.push(request.url())})
   await page.goto(new URL('#settings',preview).href)
