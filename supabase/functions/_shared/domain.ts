@@ -1,9 +1,10 @@
+import type { RecipePricing } from './pricing.ts'
 export const days = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag']
 export const groups = ['Frukt och grönt', 'Kött och chark', 'Mejeri och ägg', 'Bröd', 'Skafferi', 'Frysvaror', 'Kryddor och smaksättning', 'Övrigt']
 export const units = ['g', 'kg', 'ml', 'cl', 'dl', 'l', 'tsk', 'msk', 'st']
 export const categories = ['Kyckling', 'Vegetariskt', 'Fläsk', 'Nöt', 'Fisk', 'Skaldjur']
 export interface Ingredient { name: string; amount: number; unit: string; group: string }
-export interface Recipe { name: string; description: string; minutes: number; portions: number; price: number; ingredients: Ingredient[]; steps: string[]; lunchbox: boolean; category: string; tags: string[] }
+export interface Recipe { name: string; description: string; minutes: number; portions: number; price: number; pricing?: RecipePricing; ingredients: Ingredient[]; steps: string[]; lunchbox: boolean; category: string; tags: string[] }
 export interface Settings { days: number[]; options: number; dinner: number; boxes: number; minutes: number; budget: boolean; exclude: string[]; avoidWeeks: number; release: number; ai: boolean }
 export interface Preferences { avoid: string[]; allergies: string[]; favorites: string[] }
 export const defaults: Settings = { days: [0,1,2,3], options: 3, dinner: 2, boxes: 2, minutes: 40, budget: true, exclude: ['fisk','skaldjur','bönor'], avoidWeeks: 3, release: 4, ai: true }
@@ -54,10 +55,14 @@ export function dateAt(start: string, day: number) {
   d.setUTCDate(d.getUTCDate()+day)
   return d
 }
+export function mondayOf(date: string) {
+  const d=dateAt(date,0)
+  return dateAt(date,-((d.getUTCDay()+6)%7)).toISOString().slice(0,10)
+}
 export function isoWeek(start: string) {
   const d = dateAt(start, 3)
   const year = d.getUTCFullYear()
-  return { year, week: Math.ceil(((+d - Date.UTC(year,0,1))/86400000+1)/7) }
+  return { year, week: Math.floor((+d - Date.UTC(year,0,1))/604800000)+1 }
 }
 export function decide(proposals: Proposal[], votes: Record<string,Record<number,string>>, members: string[], next: number) {
   const meals: Meal[] = []

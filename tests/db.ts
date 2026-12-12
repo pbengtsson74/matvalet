@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { fallback } from '../supabase/functions/_shared/recipes.ts'
 import type { Preferences, Settings } from '../supabase/functions/_shared/domain.ts'
 
@@ -18,7 +18,10 @@ export async function makeDb() {
     $$;
     grant usage on schema auth to anon,authenticated,service_role;
   `)
-  await db.exec(await readFile(new URL('../supabase/migrations/202612110001_matvalet.sql',import.meta.url),'utf8'))
+  const migrations = new URL('../supabase/migrations/', import.meta.url)
+  for (const migration of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {
+    await db.exec(await readFile(new URL(migration, migrations), 'utf8'))
+  }
   return db
 }
 export type Db = Awaited<ReturnType<typeof makeDb>>
