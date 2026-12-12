@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { storeList } from '../src/store-export'
+import { listsokList, storeList } from '../src/store-export'
 import type { Item } from '../supabase/functions/_shared/domain.ts'
 
 const item = (name:string,amount:number,unit:string,flags:Partial<Item>={}):Item =>
@@ -28,4 +28,14 @@ test('filtrerar före summering och lämnar handlingslistan orörd',()=>{
   expect(storeList(items,true)).toBe('Pasta 500 g')
   expect(storeList(items,false)).toBe('Pasta 1,5 kg\nRis 300 g')
   expect(items).toEqual(original)
+})
+
+test('Listsök exporterar unika produktnamn oberoende av mängd och enhet',()=>{
+  const items = [
+    item('Potatisar',500,'g'), item('potatis',2,'st'),
+    item('Rödlök',1,'st',{home:true}), item('Pasta',1,'kg',{checked:true}),
+    item('Ris',300,'g',{deleted:true}),
+  ]
+  expect(listsokList(items,true)).toBe('Potatis')
+  expect(listsokList(items,false)).toBe('Potatis\nRödlök\nPasta')
 })

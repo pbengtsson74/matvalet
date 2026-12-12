@@ -54,8 +54,8 @@ De automatiserade testerna verifierar avvisade AI-svar med mockad tjänst och te
 
 ## Handlingslista och butiksexport
 
-- [ ] Prova att lägga till, ändra och ta bort en egen vara. Markera en annan vara som **Finns redan hemma**, dölj klara varor och prova den vanliga kopieringen av handlingslistan.
+- [ ] Prova att lägga till, ändra och ta bort en egen vara. Tryck på husikonen **Hemma** för en annan vara. Kontrollera skillnaden mellan köpt, finns hemma och behöver köpas på en liten skärm. Kontrollera att markeringen syns på den andra telefonen och att ett andra tryck återställer varan. Prova **Dölj klara varor** och den vanliga kopieringen av handlingslistan.
 - [ ] Öppna **Handla → Handla hos Willys eller Coop** när veckan är fastställd. Bocka av en vara och markera en annan som hemma. Båda ska saknas i standardexporten och visas när **Bara varor som återstår att köpa** avmarkeras.
 - [ ] Kopiera butikslistan och klistra in den i ett tomt textfält. Kontrollera svenska produktnamn, en vara per rad, summerade kompatibla enheter och att pausade dagar samt utbytta recept inte bidrar med gamla mängder.
-- [ ] Välj **Öppna Willys** och **Öppna Coop**. Kontrollera att rätt webbplats öppnas i en ny flik. Sök efter en vara hos respektive butik om webbplatsen är åtkomlig.
+- [ ] Välj **Kopiera produktnamn** och **Öppna Willys Listsök**. Klistra in texten och kontrollera att den har ett unikt produktnamn per rad och att Willys tolkar raderna. Kontrollera också länken till Willys startsida. Välj **Öppna Coop** och sök manuellt efter en vara med hjälp av listan med mängder.
 - [ ] Återgå till Handla och ladda om. Kontrollera att namn, mängder, avbockningar, hemmamarkeringar och egna varor finns kvar efter exporten.

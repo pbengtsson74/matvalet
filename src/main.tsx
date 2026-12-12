@@ -5,7 +5,7 @@ import { command, demo, generate, snapshot, supabase, type CommandResult, type S
 import { dateAt, days, groups, isoWeek, mondayOf, scale, units, type Item, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.ts'
 import { fallbackFood, foodImage } from './food'
-import { storeList } from './store-export'
+import { listsokList, storeList } from './store-export'
 import { isPreview, storagePrefix } from './runtime'
 import './style.css'
 
@@ -337,6 +337,15 @@ function ShopView({state,busy,run,onMenu,notice}: {state:Snapshot;busy:boolean;r
   const items=state.items.filter(i=>!i.deleted)
   const visible=items.filter(i=>!hide||(!i.checked&&!i.home))
   const exportText=exporting?storeList(items,onlyRemaining):''
+  const listsokText=exporting?listsokList(items,onlyRemaining):''
+  async function copyStore(text:string, success:string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopyStatus(success)
+    } catch {
+      setCopyStatus('Markera och kopiera texten i motsvarande fält.')
+    }
+  }
   async function copy() {
     const text=groups.flatMap(g=>{
       const list=items.filter(i=>i.group===g)
@@ -353,8 +362,10 @@ function ShopView({state,busy,run,onMenu,notice}: {state:Snapshot;busy:boolean;r
       <div className="shop-list">{groups.map(g=>{
         const list=visible.filter(i=>i.group===g)
         if(!list.length) return null
-        return <section className="panel shop-group" key={g}><h2>{g}</h2>{list.map(i=><div className={'shop-row '+(i.checked||i.home?'complete':'')} key={i.key}>
-          <label className="check-label"><input type="checkbox" aria-label={'Bocka av '+i.name} checked={!!i.checked} disabled={busy} onChange={e=>void run('item',{key:i.key,patch:{checked:e.target.checked,home:false,changed:false}})}/><span>{i.name}{i.home&&<small>Finns hemma</small>}{i.changed&&<small>Ändrad mängd</small>}</span></label>
+        return <section className="panel shop-group" key={g}><h2>{g}</h2>{list.map(i=><div className={'shop-row '+(i.checked?'complete':i.home?'at-home':'')} key={i.key}>
+          <label className="check-label"><input type="checkbox" aria-label={'Bocka av '+i.name} checked={!!i.checked} disabled={busy} onChange={e=>void run('item',{key:i.key,patch:{checked:e.target.checked,home:false,changed:false}})}/><span>{i.name}{i.checked?<small>Köpt</small>:i.home&&<small>Finns hemma</small>}{i.changed&&<small>Ändrad mängd</small>}</span></label>
+          <button className="secondary shop-home" aria-label={'Hemma: '+i.name} aria-pressed={!!i.home} disabled={busy}
+            onClick={()=>void run('item',{key:i.key,patch:{home:!i.home,checked:false,changed:false}})}><House size={14} aria-hidden="true"/> Hemma</button>
           <button className="text-button" aria-label={'Ändra '+i.name} onClick={()=>{setAmount(String(i.amount));setEditing(i)}}>{fmt.format(i.amount)} {i.unit} <ChevronDown size={16}/></button>
         </div>)}</section>
       })}</div></>}
@@ -364,19 +375,19 @@ function ShopView({state,busy,run,onMenu,notice}: {state:Snapshot;busy:boolean;r
       <label className="check-label"><input type="checkbox" checked={onlyRemaining} onChange={e=>{setOnlyRemaining(e.target.checked);setCopyStatus('')}}/> Bara varor som återstår att köpa</label>
       <label>Lista att kopiera<textarea className="store-export-text" rows={6} readOnly value={exportText} onFocus={e=>e.target.select()}/></label>
       {!exportText&&<p>Inga varor återstår att köpa.</p>}
-      <button className="primary" disabled={!exportText} onClick={async()=>{
-        try {
-          await navigator.clipboard.writeText(exportText)
-          setCopyStatus('Butikslistan kopierades.')
-        } catch {
-          setCopyStatus('Markera och kopiera texten i listan.')
-        }
-      }}><Copy size={17}/> Kopiera butikslistan</button>
-      {copyStatus&&<p role="status">{copyStatus}</p>}
+      <button className="primary" disabled={!exportText} onClick={()=>void copyStore(exportText,'Butikslistan kopierades.')}><Copy size={17}/> Kopiera butikslistan</button>
       <div className="store-export-links">
-        <a className="secondary" href="https://www.willys.se/" target="_blank" rel="noopener noreferrer">Öppna Willys <ArrowRight size={16}/></a>
         <a className="secondary" href="https://www.coop.se/handla/" target="_blank" rel="noopener noreferrer">Öppna Coop <ArrowRight size={16}/></a>
       </div>
+      <h3>Willys Listsök</h3>
+      <p>Kopiera produktnamnen, öppna Listsök och klistra in dem i sökfältet. Listan har en produkt per rad.</p>
+      <label>Produktnamn för Listsök<textarea className="store-export-text" rows={3} readOnly value={listsokText} onFocus={e=>e.target.select()}/></label>
+      <button className="secondary" disabled={!listsokText} onClick={()=>void copyStore(listsokText,'Produktnamnen kopierades.')}><Copy size={17}/> Kopiera produktnamn</button>
+      <div className="store-export-links">
+        <a className="secondary" href="https://www.willys.se/artikel/listsok" target="_blank" rel="noopener noreferrer">Öppna Willys Listsök <ArrowRight size={16}/></a>
+        <a className="secondary" href="https://www.willys.se/" target="_blank" rel="noopener noreferrer">Öppna Willys startsida <ArrowRight size={16}/></a>
+      </div>
+      {copyStatus&&<p role="status">{copyStatus}</p>}
     </Modal>}
     {(adding||editing)&&<Modal title={adding?'Lägg till vara':'Ändra '+editing?.name} close={()=>{setAdding(false);setEditing(undefined)}}>
       <h2>{adding?'Lägg till vara':editing?.name}</h2>
@@ -390,7 +401,7 @@ function ShopView({state,busy,run,onMenu,notice}: {state:Snapshot;busy:boolean;r
       {adding&&<><label>Enhet<select value={unit} onChange={e=>setUnit(e.target.value)}>{units.map(u=><option key={u}>{u}</option>)}</select></label><label>Varugrupp<select value={group} onChange={e=>setGroup(e.target.value)}>{groups.map(g=><option key={g}>{g}</option>)}</select></label></>}
       <div className="dialog-actions"><button className="primary" disabled={busy}>Spara</button></div>
       </form>
-      {editing&&<div className="edit-item-actions"><button className="text-button" disabled={busy} onClick={async()=>{if(await run('item',{key:editing.key,patch:{home:!editing.home,checked:false,changed:false}}))setEditing(undefined)}}>{editing.home?'Markera som behöver köpas':'Finns redan hemma'}</button><button className="text-button danger" disabled={busy} onClick={async()=>{if(await run('item',{key:editing.key,patch:{deleted:true}}))setEditing(undefined)}}>Ta bort vara</button></div>}
+      {editing&&<div className="edit-item-actions"><button className="text-button danger" disabled={busy} onClick={async()=>{if(await run('item',{key:editing.key,patch:{deleted:true}}))setEditing(undefined)}}>Ta bort vara</button></div>}
     </Modal>}
   </>
 }

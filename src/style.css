@@ -430,3 +430,9 @@ dialog::backdrop {background:#14231cb0}
 .store-export-links {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .store-export-links a {text-decoration:none}
 .store-export-text {background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}
+
+.shop-row {gap:6px}
+.shop-row label {min-width:0;overflow-wrap:anywhere}
+.shop-row .shop-home {padding:4px 7px;gap:4px;font-size:12px;flex-shrink:0}
+.shop-row .text-button {padding-inline:3px}
+.shop-row.at-home .shop-home {background:var(--soft);color:var(--accent-deep);border-color:var(--accent)}
