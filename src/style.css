@@ -1,42 +1,42 @@
 :root {
   font-family: "Segoe UI", system-ui, sans-serif;
-  color: #25302a;
+  color: var(--ink);
   background: var(--bg);
   color-scheme: light;
-  --bg: #f6f2e9;
-  --surface: #fffdf9;
-  --sidebar: #fbf8f0;
-  --ink: #25302a;
-  --muted: #556158;
-  --subtle: #5f685f;
-  --line: #e6ded0;
-  --accent: #244b39;
-  --accent-deep: #183c2b;
-  --accent-ink: #fffdf3;
-  --soft: #e7eee2;
-  --soft-alt: #f2eee3;
-  --selected: #edf3e6;
+  --bg: #f7f8f3;
+  --surface: #ffffff;
+  --sidebar: #eef2ea;
+  --ink: #20332b;
+  --muted: #43594e;
+  --subtle: #506257;
+  --line: #d5ded2;
+  --accent: #386344;
+  --accent-deep: #244b34;
+  --accent-ink: #ffffff;
+  --soft: #e0ecdf;
+  --soft-alt: #edf1e8;
+  --selected: #eaf4e9;
   --danger: #a63e2c;
   --shadow: 0 5px 16px #392b1510;
   --clay:#c76d46;
   --gold:#e9b879;
-  --hero:#244b39;
+  --hero:#386344;
   --hero-ink:#fff9eb;
   font-synthesis: none;
 }
 :root[data-theme=dark] {
   color-scheme: dark;
-  --bg:#222c24; --surface:#334238; --sidebar:#29362e; --ink:#faf2df;
-  --muted:#e0dbc9; --subtle:#c6c6b0; --line:#546554; --accent:#e6c38f;
-  --accent-deep:#f3d9ae; --accent-ink:#2c261a; --soft:#3e5040; --soft-alt:#3a493c; --selected:#405844; --danger:#ffad98;
+  --bg:#25312e; --surface:#344640; --sidebar:#2b3c36; --ink:#f4f6ed;
+  --muted:#dce8df; --subtle:#bfd0c5; --line:#6b8377; --accent:#c6e5cb;
+  --accent-deep:#dcf2df; --accent-ink:#21352a; --soft:#405b4e; --soft-alt:#3b5148; --selected:#3c584a; --danger:#ffad98;
   color:var(--ink); background:var(--bg);
 }
 @media (prefers-color-scheme:dark) {
   :root:not([data-theme=light]) {
     color-scheme:dark;
-    --bg:#222c24; --surface:#334238; --sidebar:#29362e; --ink:#faf2df;
-    --muted:#e0dbc9; --subtle:#c6c6b0; --line:#546554; --accent:#e6c38f;
-    --accent-deep:#f3d9ae; --accent-ink:#2c261a; --soft:#3e5040; --soft-alt:#3a493c; --selected:#405844; --danger:#ffad98;
+    --bg:#25312e; --surface:#344640; --sidebar:#2b3c36; --ink:#f4f6ed;
+    --muted:#dce8df; --subtle:#bfd0c5; --line:#6b8377; --accent:#c6e5cb;
+    --accent-deep:#dcf2df; --accent-ink:#21352a; --soft:#405b4e; --soft-alt:#3b5148; --selected:#3c584a; --danger:#ffad98;
     color:var(--ink);background:var(--bg);
   }
 }
