@@ -59,13 +59,35 @@ export function finalizedGroups(recipes:Recipe[]) {
   return {groups,unmatched:[...unmatched].sort((a,b)=>a.localeCompare(b,'sv'))}
 }
 
-export function eligibleRecipes(entries:CatalogEntry[],settings:Settings,preferences:Preferences[]) {
+function ingredientCompatible(entries:CatalogEntry[],settings:Settings,preferences:Preferences[]) {
   const limits=[...settings.exclude,...preferences.flatMap(p=>[...p.avoid,...p.allergies])]
     .map(limit=>canonical(limit).replace(/^(?:allergi mot |intolerans mot )/,''))
   const portions=Math.max(1,settings.dinner+settings.boxes)
   return approvedRecipes(entries).filter(entry=>!restrictionMatches(entry,limits).length).map(entry=>({
     ...pilotRecipe(entry,portions),dishGroup:entry.dishGroup,catalogId:entry.id,catalogVersion:entry.version,
-  })).filter(recipe=>fits(recipe,settings,preferences,[])&&(settings.maxPerPortion==null||recipe.price<=settings.maxPerPortion))
+  })).filter(recipe=>fits(recipe,{...settings,minutes:Infinity},preferences,[]))
+}
+
+const withinTime=(recipe:Recipe,settings:Settings)=>recipe.minutes<=settings.minutes
+const withinPrice=(recipe:Recipe,settings:Settings)=>settings.maxPerPortion==null||recipe.price<=settings.maxPerPortion
+
+export function eligibleRecipes(entries:CatalogEntry[],settings:Settings,preferences:Preferences[]) {
+  return ingredientCompatible(entries,settings,preferences).filter(r=>withinTime(r,settings)&&withinPrice(r,settings))
+}
+
+export type ShortageCause = {kind:'price';limit:number}|{kind:'time';limit:number}|{kind:'history'|'catalog'}
+export interface SelectionShortage {
+  cause:ShortageCause
+  available:number
+  required:number
+  compatible:number
+}
+
+export class RecipeSelectionError extends Error {
+  constructor(readonly shortage:SelectionShortage) {
+    super(`Det behövs ${shortage.required} olika rättgrupper, men bara ${shortage.available} kan väljas. ${shortage.compatible} klarar ingrediens-, tids- och prisfiltren före historikspärren och veckans redan använda rätter. Befintlig planering behålls.`)
+    this.name='RecipeSelectionError'
+  }
 }
 
 type Slot = Pick<Proposal,'day'|'slot'>
@@ -83,12 +105,21 @@ export function planRecipes({
     const group=dishGroupOf(p.recipe)
     return group?[group]:[]
   }))
-  const eligible=eligibleRecipes(entries,settings,preferences)
-  const allowed=eligible.filter(r=>!used.has(r.dishGroup)&&(!history.has(r.dishGroup)||favorites.has(r.dishGroup)))
-  const count=new Set(allowed.map(r=>r.dishGroup)).size
+  const compatible=ingredientCompatible(entries,settings,preferences)
+  const eligible=compatible.filter(r=>withinTime(r,settings)&&withinPrice(r,settings))
+  const availableInWeek=(r:typeof eligible[number])=>!used.has(r.dishGroup)&&(!history.has(r.dishGroup)||favorites.has(r.dishGroup))
+  const allowed=eligible.filter(availableInWeek)
+  const groupCount=(recipes:typeof eligible)=>new Set(recipes.map(r=>r.dishGroup)).size
+  const count=groupCount(allowed)
   if(count<slots.length) {
-    const filtered=new Set(eligible.map(r=>r.dishGroup)).size
-    throw new Error(`Det behövs ${slots.length} olika rättgrupper, men bara ${count} kan väljas. ${filtered} klarar ingrediens-, tids- och prisfiltren före historikspärren och veckans redan använda rätter. Befintlig planering behålls.`)
+    const priceImpact=groupCount(compatible.filter(r=>availableInWeek(r)&&withinTime(r,settings)))-count
+    const timeImpact=groupCount(compatible.filter(r=>availableInWeek(r)&&withinPrice(r,settings)))-count
+    const historyImpact=groupCount(eligible.filter(r=>!used.has(r.dishGroup)))-count
+    const cause:ShortageCause=priceImpact>0&&priceImpact>=timeImpact&&settings.maxPerPortion!=null
+      ?{kind:'price',limit:settings.maxPerPortion}
+      :timeImpact>0?{kind:'time',limit:settings.minutes}
+        :{kind:historyImpact>0?'history':'catalog'}
+    throw new RecipeSelectionError({cause,available:count,required:slots.length,compatible:groupCount(eligible)})
   }
   const picked:{day:number;slot:number;recipe:Recipe}[]=[...kept]
   return slots.map(slot=>{

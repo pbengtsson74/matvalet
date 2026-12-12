@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaults, emptyPreferences, type Preferences, type Settings } from '../supabase/functions/_shared/domain'
-import { dishGroupOf, eligibleRecipes, finalizedGroups, planRecipes, planningCatalog } from '../src/catalog/planner'
+import { dishGroupOf, eligibleRecipes, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError } from '../src/catalog/planner'
 
 const prefs=[emptyPreferences]
 const slots=(days:number[],options:number)=>days.flatMap(day=>Array.from({length:options},(_,slot)=>({day,slot})))
@@ -42,6 +42,23 @@ describe('MAT-021–024',()=>{
     const preferred=new Set(planningCatalog.map(r=>r.dishGroup))
     expect(()=>planRecipes({settings:{...settings,maxPerPortion:1},preferences,history:preferred,favorites:preferred,
       slots:slots([0],2)})).toThrow(/bara 0/)
+  })
+
+  it('diagnostiserar pris, tid, historik och katalogbrist utan att välja förslag',()=>{
+    const options=slots([0],3)
+    const verify=(settings:Settings,kind:string,entries=planningCatalog,history=new Set<string>())=>{
+      try {
+        planRecipes({settings,slots:options,entries,preferences:prefs,history,favorites:new Set()})
+        throw new Error('Urvalet borde ha stoppats.')
+      } catch(error) {
+        expect(error).toBeInstanceOf(RecipeSelectionError)
+        expect((error as RecipeSelectionError).shortage).toMatchObject({cause:{kind},required:3})
+      }
+    }
+    verify({...defaults,maxPerPortion:1},'price')
+    verify({...defaults,minutes:5},'time')
+    verify(defaults,'history',planningCatalog,new Set(planningCatalog.map(r=>r.dishGroup)))
+    verify({...defaults,exclude:[]},'catalog',planningCatalog.slice(0,1))
   })
 
   it('deduplicates equivalent versions across different sources and excludes pending entries',()=>{

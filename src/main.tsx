@@ -7,7 +7,7 @@ import { priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.
 import { fallbackFood, foodImage } from './food'
 import { listsokList, storeList } from './store-export'
 import { Notifications, disconnectPush, dispatchReady, canPlan } from './notifications'
-import { dishGroupOf, planningCatalog } from './catalog/planner'
+import { dishGroupOf, planningCatalog, RecipeSelectionError, type SelectionShortage } from './catalog/planner'
 import { allergenReview, sources } from './catalog/catalog'
 import { isPreview, storagePrefix } from './runtime'
 import './style.css'
@@ -32,7 +32,7 @@ function BrandMark() {
 function Brand() {
   return <div className="brand"><BrandMark/><span><strong>Matvalet</strong><small>Planera, laga och handla tillsammans</small></span></div>
 }
-function Modal({title,children,close,recipe=false}: {title:string;children:ReactNode;close:()=>void;recipe?:boolean}) {
+function Modal({title,children,close,recipe=false,showClose=true}: {title:string;children:ReactNode;close:()=>void;recipe?:boolean;showClose?:boolean}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(()=>{
     const dialog=ref.current
@@ -40,8 +40,22 @@ function Modal({title,children,close,recipe=false}: {title:string;children:React
     return ()=>{ dialog?.close() }
   },[])
   return <dialog className={recipe?'recipe-dialog':undefined} aria-label={title} ref={ref} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===e.currentTarget) close()}}>
-    <div className="dialog-content"><div className={recipe?'recipe-close-bar':undefined}><button className="icon-btn dialog-close" aria-label="Stäng" onClick={close}><X size={21}/></button></div>{children}</div>
+    <div className="dialog-content">{showClose&&<div className={recipe?'recipe-close-bar':undefined}><button className="icon-btn dialog-close" aria-label="Stäng" onClick={close}><X size={21}/></button></div>}{children}</div>
   </dialog>
+}
+function ShortageMessage({shortage,hasPrevious,hasMenu}: {shortage:SelectionShortage;hasPrevious:boolean;hasMenu:boolean}) {
+  const {cause}=shortage
+  return <>
+    <p>{shortage.available===0?'Inga recept matchar dina nuvarande inställningar.':'Det finns recept som passar, men de räcker inte till alla förslag.'}</p>
+    <p>{cause.kind==='price'
+      ?'Du har angett ett maxpris på '+money(cause.limit)+' per portion. Prova att höja prisgränsen för att få fler receptförslag.'
+      :cause.kind==='time'
+        ?'Du har angett högst '+fmt.format(cause.limit)+' minuter. Prova att ge recepten lite längre tillagningstid.'
+        :cause.kind==='history'
+          ?'Flera rätter som passar har redan funnits på matsedeln. Utbudet av nya rätter räcker inte den här gången.'
+          :'Receptkatalogen har för få olika rätter som passar den här planeringen.'}</p>
+    {hasPrevious&&<p>{hasMenu?'Din tidigare matsedel finns kvar.':'Dina tidigare matförslag finns kvar.'}</p>}
+  </>
 }
 function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
   const invitation = new URLSearchParams(location.hash.slice(1)).get('invite') ?? sessionStorage.getItem(inviteKey) ?? ''
@@ -655,6 +669,7 @@ function App() {
   const [loadedTarget,setLoadedTarget]=useState<string>()
   const [notice,setNotice]=useState('')
   const [error,setError]=useState('')
+  const [shortage,setShortage]=useState<SelectionShortage>()
   const [busy,setBusy]=useState(false)
   const [recipe,setRecipe]=useState<{p:Proposal;portions:number}>()
   const [theme,setTheme]=useState<Theme>(()=>{
@@ -695,7 +710,7 @@ function App() {
         if(event==='SIGNED_OUT') {
           sessionStorage.removeItem(inviteKey); localStorage.removeItem(themeKey); setTheme('system')
         }
-        ++seq.current; setState(null);setRequested(undefined);setArchive(undefined);setRevision(undefined);setRecipe(undefined);setLoading(false);setError('');setNotice('')
+        ++seq.current; setState(null);setRequested(undefined);setArchive(undefined);setRevision(undefined);setRecipe(undefined);setLoading(false);setError('');setShortage(undefined);setNotice('')
       } else if(event!=='TOKEN_REFRESHED') setLoading(true)
       setAuthenticated(!!session)
       if(session && event!=='TOKEN_REFRESHED') window.setTimeout(()=>void refresh(undefined),0)
@@ -746,7 +761,7 @@ function App() {
     setRevision(undefined)
     if(next==='history') setArchive(undefined)
     setRequested(week)
-    setView(next);setRecipe(undefined);setError('')
+    setView(next);setRecipe(undefined);setError('');setShortage(undefined)
     scrollOnNavigate()
   }
   function selectWeek(week?:string) {
@@ -770,16 +785,24 @@ function App() {
     } catch (problem) {setError(problem instanceof Error?problem.message:'Ändringen kunde inte sparas.');return false}
     finally {setBusy(false)}
   }
+  function handleGenerationError(problem:unknown,fallbackMessage:string) {
+    if(isPreview&&problem instanceof RecipeSelectionError) {
+      console.debug('Matvalet: otillräckligt recepturval',problem.message,problem.shortage)
+      setShortage(problem.shortage)
+      return
+    }
+    setError(problem instanceof Error?problem.message:fallbackMessage)
+  }
   async function generateNow() {
     setBusy(true);setError('')
     try {await generate(true,state?.start,isPreview&&state?{version:proposalVersion(state.proposals)}:undefined);await refresh();navigate('vote')}
-    catch(problem){setError(problem instanceof Error?problem.message:'Veckans förslag kunde inte skapas.')}
+    catch(problem){handleGenerationError(problem,'Veckans förslag kunde inte skapas.')}
     finally{setBusy(false)}
   }
   async function changeRecipes(change:RecipeChange) {
     setBusy(true);setError('')
     try {await generate(true,state?.start,isPreview&&state?{...change,version:change.version??proposalVersion(state.proposals)}:change);await refresh();return true}
-    catch(problem){setError(problem instanceof Error?problem.message:'Det gick inte att ändra förslagen.');return false}
+    catch(problem){handleGenerationError(problem,'Det gick inte att ändra förslagen.');return false}
     finally{setBusy(false)}
   }
   async function replan(ackPurchased:boolean,version?:string) {
@@ -819,6 +842,8 @@ function App() {
           ? error?<button className="secondary" onClick={()=>void refresh(target)}>Försök igen</button>:<p role="status">Hämtar veckan …</p>
           : <>
         {view!=='favorites'&&view!=='history'&&view!=='settings'&&view!=='vote'&&view!=='shop'&&<WeekNavigation state={state} onWeek={selectWeek}/>}
+        {isPreview&&state.shortage&&(view==='vote'||view==='home'||view==='settings')&&
+          <div className="alert" role="status"><span>För få recept att välja mellan</span><button className="text-button" onClick={()=>setShortage(state.shortage)}>Läs mer</button></div>}
         {(view==='vote'||(view==='home'&&state.status!=='ready'))&&<VoteView key={state.start+state.weekId} state={state} home={view==='home'} busy={busy} run={run} onMenu={()=>navigate('home')} onRecipe={openRecipe} onGenerate={()=>void generateNow()} onChange={changeRecipes} onWeek={selectWeek}/>}
         {(view==='menu'||(view==='home'&&state.status==='ready')||(view==='history'&&!!archive&&archive===state.start))&&<MenuView key={state.start+String(!!revision)} state={revision?{...revision,favorites:state.favorites,favoriteMember:state.favoriteMember}:state} busy={busy} run={run} onRecipe={openRecipe} onVote={()=>navigate('vote',{week:state.start})} onReplan={replan} onRevision={id=>void viewRevision(id)} onArchive={view==='history'?()=>{if(revision)setRevision(undefined);else setArchive(undefined);scrollOnNavigate()}:undefined}/>}
         {view==='history'&&(!archive||archive!==state.start)&&<HistoryView state={state} onWeek={d=>{setRevision(undefined);setArchive(d);scrollOnNavigate()}}/>}
@@ -828,6 +853,14 @@ function App() {
         </>}
       </main>
     </div>
+    {isPreview&&shortage&&<Modal title="För få recept att välja mellan" close={()=>setShortage(undefined)} showClose={false}>
+      <h2>För få recept att välja mellan</h2>
+      <ShortageMessage shortage={shortage} hasPrevious={state.proposals.length>0} hasMenu={state.meals.length>0}/>
+      <div className="dialog-actions">
+        <button className="secondary" onClick={()=>setShortage(undefined)}>Stäng</button>
+        <button className="primary" onClick={()=>navigate('settings')}>Ändra inställningar</button>
+      </div>
+    </Modal>}
     {notice&&<div className="toast" role="status"><CircleCheck size={19}/>{notice}</div>}
     {recipe&&<RecipeDialog p={recipe.p} initial={recipe.portions} state={revision?{...revision,favorites:state.favorites,favoriteMember:state.favoriteMember}:state} busy={busy} run={run} close={()=>setRecipe(undefined)}/>}
   </div>

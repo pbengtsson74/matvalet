@@ -2,12 +2,13 @@ import { createClient } from '@supabase/supabase-js'
 import { isPreview, scheduleKey, secondTestHousehold, storagePrefix } from './runtime'
 import { dateAt, decide, defaults, emptyPreferences, groceries, mondayOf, weekAt, type Ingredient, type Item, type Meal, type Preferences, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceRecipe, type PriceBook } from '../supabase/functions/_shared/pricing.ts'
-import { dishGroupOf, finalizedGroups, planRecipes, planningCatalog } from './catalog/planner'
+import { dishGroupOf, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError, type SelectionShortage } from './catalog/planner'
 import { pilotRecipe } from './catalog/catalog'
 import { defaultSchedule, nextPlanningWeek, type Schedule } from '../supabase/functions/_shared/schedule.ts'
 import { fallback, fits, reserve } from '../supabase/functions/_shared/recipes.ts'
 
 export interface Snapshot {
+  shortage?:SelectionShortage
   favorites?:Proposal[]; favoriteMember?:string; unmatchedHistory?:string[]
   canPlan?:boolean; archived?:boolean; replanning?:boolean; archivedPlans?:{id:string;savedAt:string}[]
   me: string; meName: string; admin: boolean; family: string
@@ -29,6 +30,7 @@ const withExampleLock = <T>(run:()=>T) => isPreview && navigator.locks
   ? navigator.locks.request(dataKey,run)
   : Promise.resolve().then(run)
 interface ExampleWeek {
+  shortage?:SelectionShortage
   archivedPlans?:{id:string;savedAt:string;state:ExampleWeek}[]
   previousFinalized?:string[]
   temporaryExclusions?:string[]; settings: Settings; ballots: Record<string,Record<number,string>>; done: string[]
@@ -106,6 +108,7 @@ function fillExampleWeek(state:Example,week:ExampleWeek,start:string) {
         favorites:householdFavorites(state,start),slots,kept})
       week.proposals=[...kept,...planned.map(p=>({...p,id:crypto.randomUUID()}))].sort((a,b)=>a.day-b.day||a.slot-b.slot)
       week.error=null
+      delete week.shortage
       return
     }
     const lead=start===weekAt(new Date(),state.settings.release)&&!week.proposals.length&&settings.options===3
@@ -116,6 +119,7 @@ function fillExampleWeek(state:Example,week:ExampleWeek,start:string) {
     week.proposals.sort((a,b)=>a.day-b.day||a.slot-b.slot)
     week.error=null
   } catch(error) {
+    week.shortage=error instanceof RecipeSelectionError?error.shortage:undefined
     week.error=error instanceof Error?error.message:'Matförslagen kunde inte skapas.'
   }
 }
@@ -139,6 +143,7 @@ function refreshUnvotedExampleWeek(state:Example,week:ExampleWeek,start:string) 
     && groups.every(group=>group!==undefined&&(!blocked.has(group)||favorites.has(group)))) return
   const fresh={...week,proposals:[],error:null}
   fillExampleWeek(state,fresh,start)
+  week.shortage=fresh.shortage
   if(fresh.error) week.error=fresh.error
   else if(fresh.proposals.length) {week.proposals=fresh.proposals;week.error=null}
 }
@@ -205,7 +210,9 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
   for(const [date,value] of Object.entries(state.weeks)) if(value.status==='ready'||value.archivedPlans?.length) history.set(date,'ready')
   for(const date of state.pauses) if(date<currentStart&&!history.has(mondayOf(date))) history.set(mondayOf(date),'paused')
   return {
-    ...plan,temporaryExclusions:week.temporaryExclusions,error:week.error,meals:week.meals,items:week.items,
+    ...plan,temporaryExclusions:week.temporaryExclusions,
+    error:week.shortage||/^Det behövs \d+ olika rättgrupper, men bara/.test(week.error??'')?null:week.error,
+    shortage:week.shortage,meals:week.meals,items:week.items,
     archivedPlans:week.archivedPlans?.map(({id,savedAt})=>({id,savedAt})),settings:state.settings,ratings:state.ratings,preferences:favoriteMember==='guest'?(state.guestPreferences??emptyPreferences):state.preferences,
     pauseDates:state.pauses,start,currentStart,weekId:'example-'+start,family:isPreview?(secondTestHousehold?'Testhushåll 2':'Bengtssons'):'Min familj',
     me:'you',meName:state.name,admin:true,source:isPreview?'catalog':'reserve',attempts:0,
@@ -243,6 +250,7 @@ function changeExamplePause(state:Example,data:Record<string,unknown>): CommandR
     if(!affected.length) continue
     week.done=[]
     week.error=null
+    delete week.shortage
     for(const votes of Object.values(week.ballots)) for(const day of affected) delete votes[day]
   }
   const first=[...changed][0]
@@ -444,6 +452,7 @@ function generateExample(requested?:string,change?:RecipeChange) {
   week.settings=settings
   week.temporaryExclusions=exclusions
   week.error=null
+  delete week.shortage
   state.weeks[start]=week
   writeExample(state)
 }
