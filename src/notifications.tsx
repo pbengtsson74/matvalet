@@ -96,7 +96,7 @@ export function Notifications({state,notice,onWeek}:{state:Snapshot;notice:(valu
     setSimulation({...noticeMessage(kind,remaining,ready),recipients})
   }
   const labels:Record<Slot,string>={generate:'Automatisk receptgenerering',tuesday:noticeLabels.tuesday,wednesday:noticeLabels.wednesday,shopping:noticeLabels.shopping}
-  return <section className="settings-card panel">
+  return <section id="notifications-panel" className="settings-card panel">
     <h2><Bell size={23}/> Notiser och planering</h2>
     <p>Hushållets tider följer svensk tid. Notiser väljs per person och aktiveras på varje enhet.</p>
     <form onSubmit={event=>{event.preventDefault();void perform(async()=>{setConfig(await configure({...scheduleChanged?{config:config.schedule}:{},kinds:config.kinds}));setScheduleChanged(false);notice('Planering och notisval sparades.')})}}>
