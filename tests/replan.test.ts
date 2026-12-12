@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Snapshot } from '../src/api'
-import { dateAt, defaults, emptyPreferences, type Recipe } from '../supabase/functions/_shared/domain.ts'
+import { dateAt, defaults, emptyPreferences, weekAt, type Recipe } from '../supabase/functions/_shared/domain.ts'
 import { fallback } from '../supabase/functions/_shared/recipes.ts'
 import { nextPlanningWeek } from '../supabase/functions/_shared/schedule.ts'
 import { makeDb, migrateDb, newUser, publish, query, read, rpc, type Claim } from './db.ts'
@@ -29,7 +29,7 @@ it('planerar tom vecka efter nästa kalendervecka utan Cron, med serverstyrd rol
   } finally {await db.close()}
 })
 
-it('bevarar en v0.1.0-matsedel vid avbrott och arkiverar den atomärt vid bekräftad omplanering',async()=>{
+it.each([['innevarande',weekAt(new Date(),7)],['kommande',nextPlanningWeek()]] as const)('arkiverar v0.1.0-matsedeln för %s vecka först efter lyckad omplanering',async(_period,start)=>{
   const baseline='202612110001_matvalet.sql'
   const db=await makeDb(baseline)
   try {
@@ -38,7 +38,6 @@ it('bevarar en v0.1.0-matsedel vid avbrott och arkiverar den atomärt vid bekrä
     await rpc(db,owner,'create',{name:'Admin',family:'Test'})
     await rpc(db,member,'join',{name:'Medlem',token:(await rpc(db,owner,'invite')).token})
     await rpc(db,outsider,'create',{name:'Annan',family:'Utanför'})
-    const start=nextPlanningWeek()
     const family=(await db.query<{family:string}>('select family from public.members where user_id=$1',[owner])).rows[0].family
     const legacy={...defaults,days:[0],options:2,ai:false}
     const other=dateAt(start,-14).toISOString().slice(0,10)
@@ -67,7 +66,9 @@ it('bevarar en v0.1.0-matsedel vid avbrott och arkiverar den atomärt vid bekrä
     await insertWeek(other)
     await migrateDb(db,baseline)
     const originalMenu=await read<Snapshot>(db,owner,start)
+    expect(originalMenu).toMatchObject({status:'ready',admin:true,canPlan:true,activeDays:[0]})
     const unaffected=await read<Snapshot>(db,owner,other)
+    expect(unaffected.canPlan).toBe(false)
     const reserve=(actor:string,ack:boolean)=>query<Claim|null>(db,'service_role',null,
       'select public.mat_claim_week_plan($1,true,false,$2,false,null,null,null,$3) value',[actor,start,ack])
     await expect(reserve(member,true)).rejects.toThrow(/administratör/)

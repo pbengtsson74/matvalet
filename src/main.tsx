@@ -311,6 +311,12 @@ function MenuView({state,busy,run,onRecipe,onVote,onArchive,onReplan,onRevision}
   const ended=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeZone:'Europe/Stockholm'}).format(dateAt(state.start,6))<today
   return <>
     <PageTitle label={state.archived?'Tidigare planering':active?'Veckans plan':ended?'Avslutad vecka':'Tidigare plan'} title="Matsedel" description="Veckans valda middagar, recept och uppskattade kostnad." aside={<WeekPill start={state.start}/>}/>
+    {!state.archived&&state.status==='ready'&&state.activeDays?.length!==0&&(state.canPlan??canPlan(state.start))&&<div className="settings-actions">
+      {state.replanning?<p role="status">Förbereder en ny planering. Den tidigare matsedeln finns kvar tills förslagen är klara.</p>
+       :state.admin?<button className="text-button quiet" disabled={busy} onClick={()=>setConfirmReplan(true)}>Planera om veckan</button>
+       :<p className="form-note">Bara familjens administratör kan planera om veckan.</p>}
+      {state.error&&<p role="status">{state.error}</p>}
+    </div>}
     {!state.meals.length?<Empty icon={<CalendarDays/>} title={state.status==='paused'?'Planeringsuppehåll':'Matsedeln är inte klar än'} description={state.status==='paused'?'De överhoppade dagarna visas i veckans översikt.':'Matsedeln visas när familjens röstning är avslutad.'}><button className="primary" onClick={onVote}>Till röstningen <ArrowRight size={16}/></button></Empty>
       :<><div className="menu-total panel"><span><CalendarDays size={22}/> Veckans uppskattade kostnad</span><strong>ca {money(total)}</strong></div>
       <div className="recipe-list">{state.meals.map(m=>{
@@ -335,12 +341,6 @@ function MenuView({state,busy,run,onRecipe,onVote,onArchive,onReplan,onRevision}
         Tidigare planering {state.archivedPlans!.length-index} · {dateFmt.format(new Date(plan.savedAt))} <ChevronRight size={16}/>
       </button>)}
     </section>}
-    {!onArchive&&state.status==='ready'&&state.activeDays?.length!==0&&(state.canPlan??canPlan(state.start))&&<div className="settings-actions">
-      {state.replanning?<p role="status">Förbereder en ny planering. Den tidigare matsedeln finns kvar tills förslagen är klara.</p>
-       :state.admin?<button className="text-button quiet" disabled={busy} onClick={()=>setConfirmReplan(true)}>Planera om veckan</button>
-       :<p className="form-note">Bara familjens administratör kan planera om veckan.</p>}
-      {state.error&&<p role="status">{state.error}</p>}
-    </div>}
     {confirmReplan&&<Modal title="Planera om veckan" close={()=>setConfirmReplan(false)}>
       <h2>Planera om veckan?</h2>
       <p>När nya förslag är klara sparas den gamla matsedeln och rösterna i Historik. Båda behöver rösta på nytt. Receptvarorna räknas om när den nya matsedeln fastställs. Egna varor finns kvar.</p>
@@ -701,8 +701,9 @@ function App() {
     finally{setBusy(false)}
   }
   async function replan(ackPurchased:boolean) {
+    const week=state?.start
     const saved=await changeRecipes({replan:{confirmed:true,ackPurchased}})
-    if(saved) navigate('vote')
+    if(saved) navigate('vote',{week})
     return saved
   }
   async function viewRevision(id:string) {
@@ -737,7 +738,7 @@ function App() {
           : <>
         {view!=='history'&&view!=='settings'&&<WeekNavigation state={state} onWeek={selectWeek}/>}
         {(view==='vote'||(view==='home'&&state.status!=='ready'))&&<VoteView key={state.start+state.weekId} state={state} home={view==='home'} busy={busy} run={run} onMenu={()=>navigate('home')} onRecipe={openRecipe} onGenerate={()=>void generateNow()} onChange={changeRecipes}/>}
-        {(view==='menu'||(view==='home'&&state.status==='ready')||(view==='history'&&!!archive&&archive===state.start))&&<MenuView key={state.start+String(!!revision)} state={revision??state} busy={busy} run={run} onRecipe={openRecipe} onVote={()=>navigate('vote')} onReplan={replan} onRevision={id=>void viewRevision(id)} onArchive={view==='history'?()=>{if(revision)setRevision(undefined);else setArchive(undefined);scrollOnNavigate()}:undefined}/>}
+        {(view==='menu'||(view==='home'&&state.status==='ready')||(view==='history'&&!!archive&&archive===state.start))&&<MenuView key={state.start+String(!!revision)} state={revision??state} busy={busy} run={run} onRecipe={openRecipe} onVote={()=>navigate('vote',{week:state.start})} onReplan={replan} onRevision={id=>void viewRevision(id)} onArchive={view==='history'?()=>{if(revision)setRevision(undefined);else setArchive(undefined);scrollOnNavigate()}:undefined}/>}
         {view==='history'&&(!archive||archive!==state.start)&&<HistoryView state={state} onWeek={d=>{setRevision(undefined);setArchive(d);scrollOnNavigate()}}/>}
         {view==='shop'&&<ShopView state={state} busy={busy} run={run} onMenu={()=>navigate('menu')} notice={setNotice}/>}
         {view==='settings'&&<SettingsView onWeek={week=>navigate('vote',{week:week===state.currentStart?undefined:week})} state={state} busy={busy} run={run} theme={theme} setTheme={setTheme} onGenerate={()=>void generateNow()} onMenu={()=>navigate('menu')} notice={setNotice}/>}
