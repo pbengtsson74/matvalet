@@ -11,7 +11,9 @@ import tempfile
 from urllib.parse import unquote, urlsplit
 
 POSTGRES = 'postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35'
-CA_BUNDLE = '/etc/ssl/certs/ca-certificates.crt'
+CA_BUNDLE = '/run/matvalet-supabase-ca.crt'
+CA_SOURCE = Path(__file__).resolve().with_name('certs') / 'supabase-prod-ca-2021.crt'
+CA_SHA256 = '700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7'
 REQUIRED = {
     '"auth"."users"', '"auth"."identities"', '"auth"."sessions"',
     '"public"."families"', '"public"."members"', '"public"."weeks"', '"public"."votes"',
@@ -98,6 +100,7 @@ def pooler_options(dsn, project):
         'PGPASSWORD': password,
         'PGSSLMODE': 'verify-full',
         'PGSSLROOTCERT': CA_BUNDLE,
+        'PGGSSENCMODE': 'disable',
         'PGCONNECT_TIMEOUT': '15',
         'PGOPTIONS': '-c statement_timeout=480000 -c idle_in_transaction_session_timeout=540000',
     }
@@ -112,7 +115,7 @@ def pg_tool(*args, pg=None, network=True):
     return [
         'docker', 'run', '--rm', '--pull=never', '-i', '--network', 'host' if network else 'none',
         '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only', '--env', 'LC_ALL=C',
-        '--mount', f'type=bind,source={CA_BUNDLE},target={CA_BUNDLE},readonly',
+        '--mount', f'type=bind,source={CA_SOURCE},target={CA_BUNDLE},readonly',
         *options, POSTGRES, *args,
     ], env
 
@@ -127,13 +130,21 @@ CONNECTION_FAILURES = (
         'could not translate host name', 'temporary failure in name resolution',
         'name or service not known', 'no address associated with hostname',
     )),
-    ('DB11-TLS: TLS-förhandlingen eller certifikatverifieringen misslyckades.', (
-        'certificate verify failed', 'certificate verification failed', 'root certificate',
-        'server certificate', 'certificate has expired', 'self-signed certificate',
-        'unable to get local issuer certificate', 'certificate required', 'ssl error',
-        'tls error', 'tls handshake', 'ssl handshake',
+    ('DB11-TLS-CA: Klienten kunde inte läsa CA-paketet.', (
+        'root certificate file', 'error loading file', 'no certificate or crl found', 'cannot load ca certificate',
+    )),
+    ('DB11-TLS-HOST: Servercertifikatet matchar inte Session Poolers värdnamn.', (
+        'hostname mismatch', 'does not match host name', 'does not match hostname',
+    )),
+    ('DB11-TLS-CHAIN: Serverns certifikatkedja kunde inte verifieras.', (
+        'certificate verify failed', 'certificate verification failed', 'server certificate',
+        'certificate has expired', 'certificate is not yet valid', 'self-signed certificate',
+        'unable to get local issuer certificate', 'unable to verify the first certificate', 'unable to get issuer certificate',
+    )),
+    ('DB11-TLS-OTHER: TLS-handtryckningen misslyckades av en annan orsak.', (
+        'certificate required', 'ssl error', 'tls error', 'tls handshake', 'ssl handshake',
         'ssl is required', 'does not support ssl', 'ssl negotiation',
-        'no encryption', 'ssl connection has been closed', 'ssl syscall error',
+        'no encryption', 'ssl connection has been closed', 'ssl syscall error', 'unexpected eof while reading',
     )),
     ('DB11-POOLER: Session Pooler känner inte igen användaren eller projektet.', (
         'tenant or user not found', 'tenant not found', 'unknown tenant', 'invalid tenant',
@@ -169,15 +180,17 @@ def connection_error(diagnostic):
     return CONNECTION_OTHER
 
 
-def verify_container(pg):
-    if not Path(CA_BUNDLE).is_file():
-        raise BackupError('DB11-TLS: GitHub-runnern saknar sitt systemförråd med CA-certifikat.')
+def verify_container(pg, tls_only=False):
+    if not CA_SOURCE.is_file() or hash_file(CA_SOURCE) != CA_SHA256:
+        raise BackupError('DB11-TLS-CA: Supabases CA-certifikat saknas eller har en oväntad kontrollsumma.')
 
+    password_check = 'test -z "$PGPASSWORD"' if tls_only else 'test -n "$PGPASSWORD"'
     args, env = pg_tool(
         'sh', '-ec',
         'test -n "$PGHOST" && test -n "$PGPORT" && test -n "$PGDATABASE" && '
-        'test -n "$PGUSER" && test -n "$PGPASSWORD" && test "$PGSSLMODE" = verify-full && '
-        f'test "$PGSSLROOTCERT" = {CA_BUNDLE} && test -n "$PGCONNECT_TIMEOUT" && test -n "$PGOPTIONS"',
+        'test -n "$PGUSER" && test "$PGSSLMODE" = verify-full && '
+        f'test "$PGSSLROOTCERT" = {CA_BUNDLE} && test "$PGGSSENCMODE" = disable && '
+        f'test -n "$PGCONNECT_TIMEOUT" && test -n "$PGOPTIONS" && {password_check}',
         pg=pg, network=False,
     )
     try:
@@ -192,7 +205,37 @@ def verify_container(pg):
     try:
         run_silent(args, env=env)
     except (OSError, subprocess.SubprocessError):
-        raise BackupError('DB11-TLS: PostgreSQL-klienten saknar sitt systemförråd med CA-certifikat i Docker.') from None
+        raise BackupError('DB11-TLS-CA: PostgreSQL-klienten kunde inte läsa det monterade Supabase-certifikatet i Docker.') from None
+
+
+def live_tls_check(pg):
+    """Probe the real pooler without sending a database password or query."""
+    host = pg['PGHOST']
+    args, env = pg_tool(
+        'openssl', 's_client', '-starttls', 'postgres', '-brief',
+        '-connect', host + ':' + pg['PGPORT'],
+        '-servername', host, '-verify_hostname', host,
+        '-verify_return_error', '-CAfile', CA_BUNDLE,
+    )
+    try:
+        result = subprocess.run(args, env=env, input=b'', stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, timeout=30)
+    except subprocess.TimeoutExpired:
+        raise BackupError('DB11-TIMEOUT: Det lösenordsfria TLS-provet nådde tidsgränsen.') from None
+    if result.returncode or b'Verification: OK' not in result.stderr + result.stdout:
+        raise BackupError(connection_error(result.stderr + result.stdout))
+    print('OpenSSL: Certifikatkedja och värdnamn verifierade mot Session Pooler.', flush=True)
+    passwordless = {key: value for key, value in pg.items() if key != 'PGPASSWORD'}
+    passwordless.update(PGPASSFILE='/dev/null', PGGSSENCMODE='disable')
+    args, env = pg_tool('psql', '-X', '-qAt', '-w', pg=passwordless)
+    try:
+        result = subprocess.run(args, env=env, input=b'', stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, timeout=30)
+    except subprocess.TimeoutExpired:
+        raise BackupError('DB11-TIMEOUT: PostgreSQL-klientens lösenordsfria prov nådde tidsgränsen.') from None
+    if result.returncode and b'no password supplied' not in result.stderr.lower():
+        raise BackupError(connection_error(result.stderr))
+    print('libpq: verify-full och samma CA-paket verifierade. Inget lösenord eller SQL skickades.', flush=True)
 
 
 def snapshot_inventory(session, read_diagnostic):
@@ -338,15 +381,21 @@ def main():
     if sys.argv[1:] == ['--prepare']:
         run_silent(['docker', 'pull', POSTGRES])
         return
-    if sys.argv[1:]:
+    tls_only = sys.argv[1:] == ['--tls-check']
+    if sys.argv[1:] and not tls_only:
         raise BackupError('Ogiltigt kommando.')
     dsn = os.environ.pop('MATVALET_BACKUP_DSN', '')
     key = os.environ.pop('MATVALET_BACKUP_KEY', '')
     project = os.environ.pop('MATVALET_BACKUP_PROJECT_REF', '')
-    if not re.fullmatch(r'[A-Za-z0-9_-]{43}', key):
+    if not tls_only and not re.fullmatch(r'[A-Za-z0-9_-]{43}', key):
         raise BackupError('Använd en separat nyckel genererad från 32 slumpbyte.')
     pg = pooler_options(dsn, project)
-    verify_container(pg)
+    if tls_only:
+        pg.pop('PGPASSWORD')
+    verify_container(pg, tls_only=tls_only)
+    if tls_only:
+        live_tls_check(pg)
+        return
     output = Path(os.environ['RUNNER_TEMP']) / 'matvalet-encrypted' / 'production.dump.gpg'
     digest = backup(output, pg, key.encode('ascii'))
     with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as summary:

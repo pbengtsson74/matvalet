@@ -10,14 +10,14 @@ Om ett privat backup-repository ännu saknas:
 
 1. Öppna [GitHub New](https://github.com/new), välj eget konto, namnet `matvalet-db-backup`, **Private**, och välj att lägga till en README så att `main` skapas.
 2. I det nya repositoryt, välj **Add file → Create new file**. Skriv sökvägen `scripts/production-backup.py` i namnfältet. Kopiera filen [production-backup.py](scripts/production-backup.py) från ops-grenen via **Raw**, klistra in och välj **Commit changes** direkt till `main`.
-3. Gör samma sak för `.github/workflows/production-backup.yml` med filen [production-backup.yml](.github/workflows/production-backup.yml). Kopiera filerna ordagrant. De innehåller inga hemligheter.
+3. Lägg också till [Supabases CA-certifikat](scripts/certs/supabase-prod-ca-2021.crt) på exakt sökväg `scripts/certs/supabase-prod-ca-2021.crt` via **Create new file**. Kopiera PEM-filen ordagrant med avslutande radbrytning. Gör sedan samma sak för `.github/workflows/production-backup.yml` med filen [production-backup.yml](.github/workflows/production-backup.yml). Kopiera filerna ordagrant. De innehåller inga hemligheter.
 4. Kontrollera att repositoryt fortfarande visar **Private** och att standardgrenen bara innehåller förväntade filer. Kontrollera på kontots GitHub-sida för **Billing and licensing** att Actions-kvoten räcker och att en betald budget för extra användning är avstängd.
 
 ## Konfigurera GitHub i Chrome
 
 1. Öppna **rätt produktionsprojekt** i [Supabase Dashboard](https://supabase.com/dashboard). Klicka **Connect → Connection String → Session pooler** och kopiera URI:n för **port 5432**, med användarnamn `postgres.<projektref>`. Använd session-läget för att hålla en exporterad ögonblicksbild öppen över hela dumpningen. [Supabase-anslutningar](https://supabase.com/docs/guides/database/connecting-to-postgres)
 2. Spara [den lokala hjälpsidan](tools/backup-key.html) via GitHubs **Download raw file** och öppna filen i Chrome. Under **Bygg Session Pooler-anslutningen**, ange bara servernamnet från Supabase, projektets **Project Reference ID** och det **okodade** databaslösenordet. Välj **Bygg och kontrollera anslutningssträngen** och kopiera hela resultatet med Ctrl+C. Hjälpsidan arbetar lokalt utan nätverksanrop och kodar lösenordet en gång. Den verifierar URI-formatet. GitHub verifierar anslutningen när jobbet körs.
-3. I **det privata backup-repositoryt**, öppna **Settings → Secrets and variables → Actions → Secrets → New repository secret**. Sätt **Name** till `MATVALET_BACKUP_DSN`. Klistra in hela URI:n i **Secret** och välj **Add secret**. Anslutningen använder TLS med verifierat värdnamn och systemets CA. Om det misslyckas avbryts körningen. Bevara verifieringen vid felsökning.
+3. I **det privata backup-repositoryt**, öppna **Settings → Secrets and variables → Actions → Secrets → New repository secret**. Sätt **Name** till `MATVALET_BACKUP_DSN`. Klistra in hela URI:n i **Secret** och välj **Add secret**. Anslutningen använder TLS med verifierat värdnamn och Supabases officiella produktions-CA. Om det misslyckas avbryts körningen. Bevara verifieringen vid felsökning.
 4. I den sparade hjälpsidan, välj **Skapa ny krypteringsnyckel**. Spara värdet i din lösenordshanterare innan du fortsätter. Skapa ett andra repository-hemligt värde med namnet `MATVALET_BACKUP_KEY` och klistra in den nya nyckeln. Nyckeln består av 32 slumpbyte kodade som 43 base64url-tecken. Använd en separat nyckel för den här backupen och spara den skild från backupfilen. Stäng hjälpsidan efteråt.
 5. Under samma **Actions**-inställningar, öppna **Variables → New repository variable**. Sätt **Name** till `MATVALET_BACKUP_PROJECT_REF` och **Value** till produktionens 20 tecken långa Project Reference ID. Referensen är offentlig. Arbetsflödet jämför den med pooler-användarnamnet.
 
@@ -45,12 +45,17 @@ Om ett privat backup-repository ännu saknas:
 | DB11-DNS | Poolerns värdnamn kunde inte slås upp. Kontrollera servernamnet från Supabase och eventuella driftstörningar. |
 | DB11-NETWORK | Nätverksanslutningen avvisades eller bröts. Kontrollera projektstatus och nätverksrestriktioner. |
 | DB11-TIMEOUT | Anslutningen nådde tidsgränsen. Kontrollera driftstatus och nätverksåtkomst. |
-| DB11-TLS | TLS eller certifikatverifiering misslyckades. Behåll `verify-full` vid felsökning. |
+| DB11-TLS-CA | Den lokala CA-filen saknas, har fel kontrollsumma eller kan inte läsas i containern. |
+| DB11-TLS-CHAIN | Serverns certifikatkedja kunde inte verifieras mot Supabases officiella CA. |
+| DB11-TLS-HOST | Certifikatet matchar inte Session Poolers värdnamn. Kopiera värdnamnet från rätt Supabase-projekt. |
+| DB11-TLS-OTHER | Ett annat TLS-fel uppstod under handtryckningen. |
 | DB11-AUTH | Autentiseringen avvisades. Kontrollera databaslösenordet från projektets anslutningsinställningar. |
 | DB11-POOLER | Poolern känner inte igen användaren eller projektet. Kontrollera att Session Pooler-URI:n kommer från rätt projekt och region. |
 | DB11-OTHER | PostgreSQL-klienten misslyckades med ett fel som inte kunde klassificeras säkert. Kontrollera Supabases driftstatus och att projektet är aktivt. |
 
-Före anslutningen kontrollerar skriptet att PostgreSQL-variablerna når Docker och att GitHub-runnerns systemförråd med CA-certifikat monterats skrivskyddat och kan läsas i containern. PostgreSQL använder det certifikatpaketet med `verify-full`. Anslutningsdiagnostiken klassificeras internt. Loggen visar endast kod och felbeskrivning. Ofullständig export eller misslyckad verifiering har egna fel och laddar aldrig upp en artefakt som godkänd backup.
+Före anslutningen kontrollerar skriptet SHA-256 för Supabases officiella produktions-CA och att certifikatet kan läsas i containern. CA-filen monteras skrivskyddat och används explicit av PostgreSQL via `PGSSLROOTCERT` med `verify-full`. Certifikatet kommer från samma distributionsadress som Supabases Dashboard använder. [Supabases TLS-guide](https://supabase.com/docs/guides/platform/ssl-enforcement) · [Officiell CA-fil](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt)
+
+Valet **Testa TLS mot Session Pooler utan databaslösenord eller backup** kör OpenSSL och libpq mot exakt den konfigurerade endpointen med certifikat- och värdnamnsverifiering. Det gör ingen dump, skickar inget lösenord och laddar inte upp någon artefakt. Anslutningsdiagnostiken klassificeras internt. Loggen visar endast kod och felbeskrivning. Ofullständig export eller misslyckad verifiering har egna fel och laddar aldrig upp en artefakt som godkänd backup.
 
 ## Vad körningen verifierar
 

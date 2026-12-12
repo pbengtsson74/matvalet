@@ -1,6 +1,11 @@
 name: Säkerhetskopiera Matvalet v1.0.0
 on:
   workflow_dispatch:
+    inputs:
+      tls_only:
+        description: Testa TLS mot Session Pooler utan databaslösenord eller backup
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -26,13 +31,21 @@ jobs:
           persist-credentials: false
       - name: Hämta den fastlåsta PostgreSQL-klienten
         run: python3 scripts/production-backup.py --prepare
+      - name: Verifiera TLS utan lösenord
+        if: inputs.tls_only
+        env:
+          MATVALET_BACKUP_DSN: ${{ secrets.MATVALET_BACKUP_DSN }}
+          MATVALET_BACKUP_PROJECT_REF: ${{ vars.MATVALET_BACKUP_PROJECT_REF }}
+        run: python3 scripts/production-backup.py --tls-check
       - name: Exportera och verifiera krypterad backup
+        if: ${{ !inputs.tls_only }}
         env:
           MATVALET_BACKUP_DSN: ${{ secrets.MATVALET_BACKUP_DSN }}
           MATVALET_BACKUP_KEY: ${{ secrets.MATVALET_BACKUP_KEY }}
           MATVALET_BACKUP_PROJECT_REF: ${{ vars.MATVALET_BACKUP_PROJECT_REF }}
         run: python3 scripts/production-backup.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !inputs.tls_only }}
         with:
           name: matvalet-fd0ee14-encrypted-${{ github.run_id }}
           path: ${{ runner.temp }}/matvalet-encrypted/production.dump.gpg

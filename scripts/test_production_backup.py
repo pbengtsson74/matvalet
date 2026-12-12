@@ -4,6 +4,7 @@ import io
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from urllib.parse import quote
 
 spec = importlib.util.spec_from_file_location('backup', Path(__file__).with_name('production-backup.py'))
@@ -71,7 +72,10 @@ class DiagnosticTests(unittest.TestCase):
             'DB11-DNS': f'could not translate host name "{HOST}" to address: Name or service not known',
             'DB11-NETWORK': f'connection to server at "{HOST}", port 5432 failed: Connection refused',
             'DB11-TIMEOUT': 'connection failed: timeout expired',
-            'DB11-TLS': 'SSL error: certificate verify failed',
+            'DB11-TLS-CA': 'root certificate file does not exist',
+            'DB11-TLS-HOST': 'verify error:num=62:hostname mismatch',
+            'DB11-TLS-CHAIN': 'SSL error: certificate verify failed',
+            'DB11-TLS-OTHER': 'server does not support SSL, but SSL was required',
             'DB11-AUTH': 'FATAL: password authentication failed for user "postgres.certificateandtenant"',
             'DB11-POOLER': 'FATAL: Tenant or user not found',
             'DB11-OTHER': 'FATAL: database does not exist',
@@ -84,6 +88,26 @@ class DiagnosticTests(unittest.TestCase):
                 for sensitive in (DSN, PASSWORD, ENCODED, HOST, diagnostic):
                     self.assertNotIn(sensitive, text)
         self.assertTrue(backup.connection_error(b'FATAL: role "fixture" does not exist').startswith('DB11-POOLER:'))
+
+    def test_passwordless_tls_probes_use_pinned_ca_and_verify_hostname(self):
+        pg = backup.pooler_options(DSN, PROJECT)
+        output = io.StringIO()
+        with patch.object(backup.subprocess, 'run', side_effect=[
+            SimpleNamespace(returncode=0, stdout=b'', stderr=b'Verification: OK'),
+            SimpleNamespace(returncode=2, stderr=b'fe_sendauth: no password supplied'),
+        ]) as run, patch('sys.stdout', output):
+            backup.live_tls_check(pg)
+        openssl, psql = run.call_args_list
+        self.assertIn('-verify_hostname', openssl.args[0])
+        self.assertIn('-verify_return_error', openssl.args[0])
+        self.assertIn(backup.CA_BUNDLE, openssl.args[0])
+        self.assertEqual(psql.kwargs['env']['PGSSLMODE'], 'verify-full')
+        self.assertEqual(psql.kwargs['env']['PGSSLROOTCERT'], backup.CA_BUNDLE)
+        for probe in (openssl, psql):
+            self.assertNotIn('PGPASSWORD', probe.kwargs['env'])
+            self.assertEqual(probe.kwargs['input'], b'')
+        self.assertNotIn(DSN, output.getvalue())
+        self.assertEqual(backup.hash_file(backup.CA_SOURCE), backup.CA_SHA256)
 
 
 if __name__ == '__main__':
