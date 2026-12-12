@@ -597,3 +597,11 @@ body {font-size:15px}
 
 .hero-photo:empty,.recipe-cover:empty {display:none}
 .meal-card:not(:has(>.food-photo)),.choice-day-final:not(:has(>.food-photo)) {grid-template-columns:minmax(0,1fr)}
+
+.preview-tools {display:flex;flex-direction:column;align-items:flex-start;gap:12px;margin-block:14px}
+.preview-tools .secondary {display:inline-flex;min-height:44px;max-width:100%;text-decoration:none}
+.managed-households {display:grid;gap:12px;margin-block:16px}
+.managed-households h3,.managed-households p {margin:0}
+.managed-household {border:1px solid var(--line);border-radius:12px;padding:0 12px 10px}
+.managed-household summary {display:list-item;align-content:center;min-height:44px;cursor:pointer}
+.managed-household .people li {flex-wrap:wrap}

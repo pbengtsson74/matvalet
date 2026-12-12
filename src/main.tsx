@@ -1,7 +1,7 @@
 import { categoryLabels, frequencies, type MealPreferences } from '../supabase/functions/_shared/catalog/meal-preferences.ts'
 import React, { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowLeft, ArrowRight, Bell, CalendarDays, Coins, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, CookingPot, Heart, History, House, Leaf, ListChecks, LoaderCircle, Plus, Settings as Gear, Settings2, ShoppingBasket, UsersRound, Utensils, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bell, BookOpen, RefreshCw, CalendarDays, Coins, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, CookingPot, Heart, History, House, Leaf, ListChecks, LoaderCircle, Plus, Settings as Gear, Settings2, ShoppingBasket, UsersRound, Utensils, X } from 'lucide-react'
 import { archivedPlan, command, demo, generate, proposalVersion, snapshot, supabase, type CommandResult, type RecipeChange, type Snapshot } from './api'
 import { dateAt, days, groups, isoWeek, mondayOf, scale, units, type Item, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.ts'
@@ -10,7 +10,7 @@ import { listsokList, storeList } from './store-export'
 import { Notifications, disconnectPush, dispatchReady, canPlan } from './notifications'
 import { dishGroupOf, planningCatalog, RecipeSelectionError, type SelectionShortage } from '../supabase/functions/_shared/catalog/planner.ts'
 import { allergenReview, sources } from '../supabase/functions/_shared/catalog/catalog.ts'
-import { acceptPreviewInvite, dropPreviewViewer, previewHome, previewInvitation, type InvitationDetails, type SystemOverview } from './households-preview'
+import { acceptPreviewInvite, dropPreviewViewer, previewHome, previewHouseholdInactive, previewInvitation, type InvitationDetails, type SystemOverview } from './households-preview'
 import { isPreview, storagePrefix } from './runtime'
 import './style.css'
 
@@ -677,8 +677,78 @@ function InvitationLink({link,notice}: {link:string;notice:(msg:string)=>void}) 
   </div>
 }
 
+type ManagedHousehold=SystemOverview['households'][number]
+type LifecycleAction='systemDeactivate'|'systemReactivate'|'systemDelete'|'systemRemoveMember'
+type HouseholdChange={action:LifecycleAction;home:ManagedHousehold;member?:ManagedHousehold['people'][number]}
+const lifecycleLabels={
+  systemDeactivate:'Inaktivera hushåll',
+  systemReactivate:'Återaktivera hushåll',
+  systemDelete:'Radera hushåll permanent',
+  systemRemoveMember:'Ta bort medlem',
+}
+
+function ManagedHouseholds({homes,active,busy,choose}: {
+  homes:ManagedHousehold[];active:boolean;busy:boolean;choose:(change:HouseholdChange)=>void
+}) {
+  const title=active?'Aktiva hushåll':'Inaktiva hushåll'
+  return <section className="managed-households" aria-label={title}>
+    <h3>{title}</h3>
+    {homes.length===0&&<p>{active?'Inga aktiva hushåll.':'Inga inaktiva hushåll.'}</p>}
+    {homes.map(home=><details key={home.id} className="managed-household">
+      <summary>{home.name} · {home.members} {home.members===1?'medlem':'medlemmar'}</summary>
+      <ul className="people">{home.people.map(member=><li key={member.id}>
+        <span>{member.name}<br/><small>{member.role==='admin'?'Administratör':'Medlem'} · {home.active?'Aktiv':'Inaktiv'}</small></span>
+        {!home.protected&&member.role==='member'&&<button className="secondary" disabled={busy}
+          onClick={()=>choose({action:'systemRemoveMember',home,member})}>Ta bort medlem</button>}
+      </li>)}</ul>
+      {home.protected?<p className="form-note">Eget hushåll. Medlemskap hanteras under Hushåll.</p>:
+        <div className="settings-actions">
+          <button className="secondary" disabled={busy} onClick={()=>choose({action:home.active?'systemDeactivate':'systemReactivate',home})}>{home.active?'Inaktivera hushåll':'Återaktivera hushåll'}</button>
+          {!home.active&&<button className="secondary" disabled={busy} onClick={()=>choose({action:'systemDelete',home})}>Radera hushåll permanent</button>}
+        </div>}
+    </details>)}
+  </section>
+}
+
+function ConfirmHouseholdChange({change,close,completed}: {change:HouseholdChange;close:()=>void;completed:()=>Promise<void>}) {
+  const [confirmation,setConfirmation]=useState('')
+  const [working,setWorking]=useState(false)
+  const [error,setError]=useState('')
+  const deleting=change.action==='systemDelete'
+  const title=lifecycleLabels[change.action]
+  const description={
+    systemDeactivate:'Hushållet förlorar åtkomst. Automatisk planering och push stoppas och väntande inbjudningar återkallas. Matsedlar och historik sparas och den aktiva kapaciteten frigörs.',
+    systemReactivate:'Medlemmarna får åtkomst igen om det finns ledig aktiv kapacitet. Hushållets sparade uppgifter finns kvar. Återkallade länkar förblir ogiltiga.',
+    systemDelete:'Hushållets inställningar, röster, matsedlar, receptval, historik, handlingslistor, inbjudningar och pushregistreringar försvinner permanent. Användarnas inloggningskonton bevaras.',
+    systemRemoveMember:'Medlemmen förlorar åtkomst direkt och medlemsplatsen blir ledig. Redan fastställda matsedlar och historik sparas.',
+  }[change.action]
+  return <Modal title={title} close={()=>{if(!working)close()}}>
+    <h2>{title}</h2><p><strong>{change.member?change.member.name+' · ':''}{change.home.name}</strong></p><p>{description}</p>
+    <form onSubmit={async event=>{
+      event.preventDefault()
+      if(working||deleting&&confirmation!==change.home.name) return
+      setWorking(true);setError('')
+      try {
+        await command(change.action,{householdId:change.home.id,memberId:change.member?.id,confirmed:true,confirmation})
+        await completed()
+      } catch(problem) {
+        setError(problem instanceof Error?problem.message:'Ändringen kunde inte sparas.')
+        setWorking(false)
+      }
+    }}>
+      {deleting&&<label>Skriv hushållets exakta namn<input value={confirmation} required autoComplete="off" onChange={event=>setConfirmation(event.target.value)}/></label>}
+      {error&&<p role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="secondary" disabled={working} onClick={close}>Avbryt</button>
+        <button className="primary" disabled={working||deleting&&confirmation!==change.home.name}>{deleting?'Radera permanent':title}</button>
+      </div>
+    </form>
+  </Modal>
+}
+
 function SystemAdministration({busy,run,notice}: {busy:boolean;run:Run;notice:(msg:string)=>void}) {
   const [open,setOpen]=useState(false)
+  const [change,setChange]=useState<HouseholdChange>()
   const [system,setSystem]=useState<SystemOverview>()
   const [message,setMessage]=useState('')
   const [email,setEmail]=useState('')
@@ -707,6 +777,7 @@ function SystemAdministration({busy,run,notice}: {busy:boolean;run:Run;notice:(m
   },[open])
   const active=system?.invitations.filter(row=>row.status==='pending')??[]
   const earlier=system?.invitations.filter(row=>row.status!=='pending')??[]
+  const activeHouseholds=system?.households.filter(home=>home.active)??[]
   const statuses={accepted:'Använd',revoked:'Återkallad',expired:'Utgången',pending:'Väntar'}
   return <section className="settings-card panel" aria-label="Systemadministration">
     <h2><Gear size={23}/> Systemadministration</h2>
@@ -715,9 +786,9 @@ function SystemAdministration({busy,run,notice}: {busy:boolean;run:Run;notice:(m
       {message&&<p role="alert">{message}</p>}
       {!message&&!system&&<p role="status">Hämtar systemöversikten…</p>}
       {system&&<>
-        <p><strong>{system.households.length} av 10 hushåll</strong> · <strong>{system.activeMembers} av 20 aktiva medlemmar</strong></p>
-        <h3>Registrerade hushåll</h3>
-        <ul className="people">{system.households.map(home=><li key={home.id}>{home.name} · {home.members} {home.members===1?'medlem':'medlemmar'}</li>)}</ul>
+        <p><strong>{activeHouseholds.length} av 10 hushåll</strong> · <strong>{system.activeMembers} av 20 aktiva medlemmar</strong></p>
+        <ManagedHouseholds homes={activeHouseholds} active busy={busy} choose={setChange}/>
+        <ManagedHouseholds homes={system.households.filter(home=>!home.active)} active={false} busy={busy} choose={setChange}/>
         <h3>Bjud in till nytt hushåll</h3>
         <form onSubmit={async event=>{
           event.preventDefault()
@@ -729,8 +800,9 @@ function SystemAdministration({busy,run,notice}: {busy:boolean;run:Run;notice:(m
           }
         }}>
           <label>Mottagarens e-post<input type="email" required value={email} maxLength={254} onChange={event=>setEmail(event.target.value)}/></label>
-          <button className="primary" disabled={busy||system.households.length>=10||system.activeMembers>=20}><Plus size={18}/> Skapa inbjudan till nytt hushåll</button>
-          {system.households.length>=10&&<p>Matvalet har nått gränsen på tio hushåll.</p>}
+          <button className="primary" disabled={busy||activeHouseholds.length>=10||system.activeMembers>=20||system.households.length>=15}><Plus size={18}/> Skapa inbjudan till nytt hushåll</button>
+          {activeHouseholds.length>=10&&<p>Matvalet har nått gränsen på tio aktiva hushåll.</p>}
+          {system.households.length>=15&&<p>Matvalet har nått lagringsgränsen på femton hushåll.</p>}
         </form>
         {invite&&active.some(row=>row.id===invite.id)&&<InvitationLink link={invite.link} notice={notice}/>}
         <h3>Väntande hushållsinbjudningar</h3>
@@ -742,6 +814,11 @@ function SystemAdministration({busy,run,notice}: {busy:boolean;run:Run;notice:(m
         </ul></details>}
       </>}
     </div>}
+    {change&&<ConfirmHouseholdChange change={change} close={()=>setChange(undefined)} completed={async()=>{
+      setChange(undefined)
+      await loadOverview()
+      notice('Hushållsöversikten uppdaterades.')
+    }}/>}
   </section>
 }
 
@@ -889,10 +966,12 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
     {demo&&!isPreview&&<section className="settings-card panel"><h2>Simulerat prisunderlag</h2><p>Prova uppdatering, äldre priser, reservvärden och API-avbrott med testdata.</p><div className="settings-actions">
       {[['fresh','Uppdaterade testpriser'],['stale','Äldre testpriser'],['reserve','Reservvärden'],['error','Simulera API-avbrott']].map(([scenario,label])=><button key={scenario} className="secondary" disabled={busy} onClick={async()=>{if(await run('demoPrices',{scenario}))notice(scenario==='error'?'API-avbrott. Senast sparade underlag används.':'Testpriser uppdaterade.')}}>{label}</button>)}
     </div></section>}
-    {isPreview&&state.admin&&<section className="settings-card panel"><h2>Testdata</h2>{previewHome()?.guest?.id==='guest'&&<><label>Testperson för favoriter och matpreferenser<select value={state.favoriteMember} disabled={busy} onChange={e=>void run('favoriteMember',{member:e.target.value})}><option value="you">Du</option><option value="guest" disabled={!previewHome()?.guest}>Familjemedlem</option></select></label>
+    {isPreview&&state.admin&&<section className="settings-card panel"><h2>Testverktyg</h2>{previewHome()?.guest?.id==='guest'&&<><label>Testperson för favoriter och matpreferenser<select value={state.favoriteMember} disabled={busy} onChange={e=>void run('favoriteMember',{member:e.target.value})}><option value="you">Du</option><option value="guest" disabled={!previewHome()?.guest}>Familjemedlem</option></select></label>
       <p>Testpersonens byte påverkar favoriter och matpreferenser. Familjemedlemmens röst simuleras separat.</p></>}
-      <a className="text-button" href="./catalog.html?expanded=1">Granska planeringskatalogen</a>
-      <a className="text-button" onClick={dropPreviewViewer} href={new URLSearchParams(location.search).get('household')==='2'?'./#settings':'./?household=2#settings'}>Byt testhushåll</a>
+      <div className="preview-tools">
+        <a className="secondary" href="./catalog.html?expanded=1"><BookOpen size={19} aria-hidden="true"/> Granska planeringskatalogen</a>
+        <a className="secondary" onClick={dropPreviewViewer} href={new URLSearchParams(location.search).get('household')==='2'?'./#settings':'./?household=2#settings'}><RefreshCw size={18} aria-hidden="true"/> Byt testhushåll</a>
+      </div>
       {!!state.unmatchedHistory?.length&&<p>Historik utan säker rättgrupp: {state.unmatchedHistory.join(', ')}.</p>}
       <p>Börja om med en ny syntetisk omröstning. Sparade testveckor och uppehåll rensas i den här webbläsaren.</p><button className="secondary" disabled={busy} onClick={()=>void run('reset').then(result=>{if(result)notice('Förhandsvisningen återställdes.')})}>Återställ förhandsvisningen</button></section>}
     {!demo&&<button className="text-button quiet" disabled={busy} onClick={()=>void disconnectPush().finally(()=>supabase?.auth.signOut())}>Logga ut</button>}
@@ -1074,7 +1153,7 @@ function App() {
   if(previewInvite) return <PreviewInvite key={previewInvite} token={previewInvite}/>
   if (!state && loading) return <div className="startup"><Brand/><LoaderCircle className="spin" aria-label="Laddar Matvalet"/></div>
   if (!state && error) return <div className="startup"><Brand/><p role="alert">{error}</p><button className="primary" onClick={()=>void refresh()}>Försök igen</button></div>
-  if(!state&&isPreview) return <main className="startup"><Brand/><p>Du har inget aktivt medlemskap i det här testhushållet.</p><a className="secondary" href="./" onClick={dropPreviewViewer}>Öppna det förberedda testhushållet</a></main>
+  if(!state&&isPreview) return <main className="startup"><Brand/><p>{previewHouseholdInactive()?'Det här testhushållet är inaktivt.':'Du har inget aktivt medlemskap i det här testhushållet.'}</p><a className="secondary" href="./" onClick={dropPreviewViewer}>Öppna det förberedda testhushållet</a></main>
   if (!state) return demo?<div className="startup"><Brand/><LoaderCircle className="spin" aria-label="Laddar Matvalet"/></div>:<Auth signedIn={authenticated} reload={refresh}/>
   const currentNav=view==='menu'?'home':view
   return <div className="shell">

@@ -8,6 +8,10 @@ export function previewViewer():{household:number;id:string}|null {
 }
 
 const requestedHousehold=isPreview?new URLSearchParams(location.search).get('household')??String(previewViewer()?.household??1):'1'
-export const previewHousehold=/^(?:[1-9]|10)$/.test(requestedHousehold)?Number(requestedHousehold):1
-export const householdSuffix=previewHousehold===1?'':'-'+previewHousehold
-export const scheduleKey=storagePrefix+'-schedule'+householdSuffix
+const householdNumber=Number(requestedHousehold)
+export const previewHousehold=Number.isSafeInteger(householdNumber)&&householdNumber>0?householdNumber:1
+export const suffixForHousehold=(household:number)=>household===1?'':'-'+household
+export const householdSuffix=suffixForHousehold(previewHousehold)
+export const exampleKeyForHousehold=(household:number)=>storagePrefix+'-example-v1'+suffixForHousehold(household)
+export const scheduleKeyForHousehold=(household:number)=>storagePrefix+'-schedule'+suffixForHousehold(household)
+export const scheduleKey=scheduleKeyForHousehold(previewHousehold)

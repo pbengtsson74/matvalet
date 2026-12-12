@@ -1,7 +1,7 @@
 import { acceptsOffers, assertMeals, availableOffers, defaultMealPreferences, mealDate, ownerMealPreferences, validMealPreferences, type MealPreferences, type MealPlanLimits } from '../supabase/functions/_shared/catalog/meal-preferences.ts'
-import { previewHome, previewIsAdmin, previewIsSystemAdmin, previewSystemCommand, type SystemOverview, previewViewerActive, previewPendingInvites, previewHouseholdCommand, type PendingInvite, type InvitationDetails } from './households-preview'
+import { isSystemLifecycle, previewHome, previewIsAdmin, previewIsSystemAdmin, previewSystemCommand, type SystemOverview, previewViewerActive, previewPendingInvites, previewHouseholdCommand, type PendingInvite, type InvitationDetails } from './households-preview'
 import { createClient } from '@supabase/supabase-js'
-import { isPreview, scheduleKey, householdSuffix, previewHousehold, storagePrefix } from './runtime'
+import { isPreview, scheduleKey, exampleKeyForHousehold, previewHousehold } from './runtime'
 import { dateAt, decide, defaults, emptyPreferences, groceries, mondayOf, weekAt, type Ingredient, type Item, type Meal, type Preferences, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceRecipe, type PriceBook } from '../supabase/functions/_shared/pricing.ts'
 import { dishGroupOf, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError, type SelectionShortage } from '../supabase/functions/_shared/catalog/planner.ts'
@@ -27,12 +27,12 @@ const url = isPreview ? undefined : import.meta.env.VITE_SUPABASE_URL
 const token = isPreview ? undefined : import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
 export const supabase = url && token ? createClient(url,token,{auth:{persistSession:true,autoRefreshToken:true}}) : null
 export const demo = !supabase
-const dataKey = storagePrefix + '-example-v1' + householdSuffix
+const dataKey=exampleKeyForHousehold(previewHousehold)
 const favoriteMemberKey=dataKey+'-favorite-member'
 const votingMember=()=>isPreview&&!previewIsAdmin()?'guest':'you'
 const testPerson=()=>isPreview&&(votingMember()==='guest'||(previewHome()?.guest?.id==='guest'&&sessionStorage.getItem(favoriteMemberKey)==='guest'))?'guest':'you'
-const withExampleLock = <T>(run:()=>T) => isPreview && navigator.locks
-  ? navigator.locks.request(dataKey,run)
+const withExampleLock = <T>(run:()=>T,key=dataKey) => isPreview && navigator.locks
+  ? navigator.locks.request(key,run)
   : Promise.resolve().then(run)
 interface ExampleWeek {
   shortage?:SelectionShortage
@@ -330,27 +330,33 @@ export async function snapshot(start?: string): Promise<Snapshot|null> {
   if(result?.status==='waiting'&&result.activeDays?.length===0) return {...result,status:'paused'}
   return result
 }
+function clearExampleMemberData(household:number) {
+  const key=exampleKeyForHousehold(household)
+  const raw=localStorage.getItem(key)
+  if(!raw) return
+  const state=JSON.parse(raw) as Example
+  delete state.guestPreferences
+  delete state.favorites?.guest
+  for(const week of Object.values(state.weeks??{})) if(week.status!=='ready'){
+    delete week.ballots.guest
+    week.done=week.done.filter(member=>member!=='guest')
+  }
+  localStorage.setItem(key,JSON.stringify(state))
+}
+
 export async function command(action: string, data: Record<string,unknown> = {}): Promise<CommandResult> {
   if (supabase) {
     const {data:result,error} = await supabase.rpc('mat_command',{action,data})
     if (error) throw new Error(error.code==='P0001'?error.message:'Ändringen kunde inte sparas. Försök igen.')
     return result
   }
+  if(isPreview&&isSystemLifecycle(action)) return withExampleLock(()=>previewSystemCommand(action,data,clearExampleMemberData),exampleKeyForHousehold(Number(data.householdId)))
   if(isPreview&&['systemOverview','systemInvite','systemRevoke'].includes(action)) return previewSystemCommand(action,data)
   return withExampleLock(async()=>{
     if(isPreview&&!previewViewerActive()) throw new Error('Ditt medlemskap är inte längre aktivt.')
     if(isPreview&&['householdInvite','revokeHouseholdInvite','removeHouseholdMember','renameHousehold'].includes(action)) {
       const result=await previewHouseholdCommand(action,data)
-      if(action==='removeHouseholdMember'){
-        const state=readExample()
-        delete state.guestPreferences
-        delete state.favorites?.guest
-        for(const week of Object.values(state.weeks)) if(week.status!=='ready'){
-          delete week.ballots.guest
-          week.done=week.done.filter(member=>member!=='guest')
-        }
-        writeExample(state)
-      }
+      if(action==='removeHouseholdMember') clearExampleMemberData(previewHousehold)
       return result
     }
     if(isPreview&&!previewIsAdmin()&&['reset','favoriteMember','settings','mealPreferences','close','demoGuest'].includes(action)) throw new Error('Bara hushållets administratör kan göra det.')
