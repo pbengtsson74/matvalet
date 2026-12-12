@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
+import { dateAt, isoWeek } from '../supabase/functions/_shared/domain.ts'
+import { nextPlanningWeek } from '../supabase/functions/_shared/schedule.ts'
 
 async function register(page:Page,name:string) {
   await page.getByRole('button',{name:'Ny här? Skapa ett konto'}).click()
@@ -23,7 +25,7 @@ test('två konton röstar, delar uppdaterad handlingslista och öppnar historik 
   await register(page,'Alice')
   await page.getByLabel('Familjenamn').fill('Familjen Lind')
   await page.getByRole('button',{name:'Fortsätt'}).click()
-  await page.getByRole('button',{name:'Skapa förslag',exact:true}).click()
+  await page.getByRole('button',{name:'Generera matförslag',exact:true}).click()
   await expect(page.locator('.voting-recipes').getByRole('button',{name:/^Välj /})).toHaveCount(3)
   await expect(page.getByText('Reservrecept',{exact:true})).toBeVisible()
   await expect(page.getByRole('heading',{name:'Mina val',exact:true})).toBeVisible()
@@ -149,7 +151,7 @@ test('en sparad session förnyas på nytt och en återkallad refresh-token leder
   await register(page,'Session')
   await page.getByLabel('Familjenamn').fill('Sessionsfamilj')
   await page.getByRole('button',{name:'Fortsätt'}).click()
-  await page.getByRole('button',{name:'Skapa förslag',exact:true}).click()
+  await page.getByRole('button',{name:'Generera matförslag',exact:true}).click()
   await expect(page.getByRole('heading',{name:'Vad ska vi äta?'})).toBeVisible()
   const url=page.url()
   const saved=await page.context().storageState()
@@ -180,4 +182,59 @@ test('en sparad session förnyas på nytt och en återkallad refresh-token leder
   await denied.goto(url)
   await expect(denied.getByRole('heading',{name:'Välkommen till bords'})).toBeVisible()
   await revoked.close()
+})
+
+test('framtida manuell planering och omplanering fungerar för två familjemedlemmar',async({browser,page})=>{
+  const second=await browser.newContext()
+  try {
+    const member=await second.newPage()
+    await page.goto('/')
+    await register(page,'Planner')
+    await page.getByLabel('Familjenamn').fill('Omplanering')
+    await page.getByRole('button',{name:'Fortsätt'}).click()
+    await page.getByRole('button',{name:'Inställningar',exact:true}).click()
+    await page.getByRole('button',{name:'Skapa inbjudan'}).click()
+    await member.goto(await page.getByLabel(/Engångslänk/).inputValue())
+    await register(member,'Member')
+    await member.getByRole('button',{name:'Fortsätt'}).click()
+    await expect(member.getByRole('heading',{name:'Väntar på matförslag'})).toBeVisible()
+
+    const date=dateAt(nextPlanningWeek(),7).toISOString().slice(0,10)
+    const future=new URL('/?week='+date+'#vote',page.url()).href
+    await Promise.all([page.goto(future),member.goto(future)])
+    await expect(member.getByText('Bara familjens administratör kan generera matförslag.',{exact:false})).toBeVisible()
+    await expect(member.getByRole('button',{name:'Generera matförslag'})).toHaveCount(0)
+    await page.getByRole('button',{name:'Generera matförslag'}).click()
+    await expect(member.getByRole('button',{name:/^Välj /}).first()).toBeVisible({timeout:8000})
+    await vote(page,0)
+    await vote(member,1)
+    await page.getByRole('navigation').getByRole('button',{name:'Hem'}).click()
+    await member.getByRole('navigation').getByRole('button',{name:'Hem'}).click()
+    const oldDish=await page.locator('.meal-card h3').first().textContent()
+    await expect(member.getByText('Bara familjens administratör kan planera om veckan.')).toBeVisible()
+    await expect(member.getByRole('button',{name:'Planera om veckan'})).toHaveCount(0)
+
+    await page.getByRole('navigation').getByRole('button',{name:'Handla'}).click()
+    const purchased=page.getByRole('checkbox',{name:/^Bocka av /}).first()
+    await purchased.click()
+    await expect(purchased).toBeChecked()
+    await page.getByRole('navigation').getByRole('button',{name:'Hem'}).click()
+    const replan=page.getByRole('button',{name:'Planera om veckan',exact:true})
+    await replan.click()
+    const modal=page.getByRole('dialog',{name:'Planera om veckan'})
+    await expect(modal.getByText(/redan avbockade inköp/)).toBeVisible()
+    await modal.getByRole('button',{name:'Avbryt'}).click()
+    await expect(page.locator('.meal-card h3').first()).toHaveText(oldDish!)
+    await replan.click()
+    await modal.getByRole('button',{name:'Bekräfta omplanering'}).click()
+    await expect(page.getByText('0 av 4 dagar valda')).toBeVisible()
+    await expect(member.getByText('0 av 4 dagar valda')).toBeVisible({timeout:8000})
+
+    await member.getByRole('navigation').getByRole('button',{name:'Historik'}).click()
+    const week=isoWeek(date)
+    await member.getByRole('button',{name:new RegExp('Vecka '+week.week+', '+week.year)}).click()
+    await member.getByRole('button',{name:/Tidigare planering 1/}).click()
+    await expect(member.locator('.meal-card h3').first()).toHaveText(oldDish!)
+    await expect(member.getByRole('button',{name:'Byt rätt'})).toHaveCount(0)
+  } finally {await second.close()}
 })
