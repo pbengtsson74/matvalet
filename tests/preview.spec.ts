@@ -306,7 +306,7 @@ test('receptdialogen behåller stängningsknappen vid skrollning och följer val
     }
   }
   await settings(page)
-  await page.getByLabel('Tema').selectOption('light')
+  await page.getByRole('combobox',{name:'Tema',exact:true}).selectOption('light')
   await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute('content','#F5F6F0')
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme','light')
