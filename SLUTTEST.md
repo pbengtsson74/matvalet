@@ -59,3 +59,14 @@ De automatiserade testerna verifierar avvisade AI-svar med mockad tjänst och te
 - [ ] Kopiera butikslistan och klistra in den i ett tomt textfält. Kontrollera svenska produktnamn, en vara per rad, summerade kompatibla enheter och att pausade dagar samt utbytta recept inte bidrar med gamla mängder.
 - [ ] Välj **Kopiera produktnamn** och **Öppna Willys Listsök**. Klistra in texten och kontrollera att den har ett unikt produktnamn per rad och att Willys tolkar raderna. Kontrollera också länken till Willys startsida. Välj **Öppna Coop** och sök manuellt efter en vara med hjälp av listan med mängder.
 - [ ] Återgå till Handla och ladda om. Kontrollera att namn, mängder, avbockningar, hemmamarkeringar och egna varor finns kvar efter exporten.
+
+## Verklig Primat-data i separat Supabase Free-projekt
+
+Använd ett nytt testprojekt och syntetiska konton. Läs [Primat-verifieringen](PRIMAT-VERIFIERING.md) för projektinställningar, kvot och kända begränsningar. Den publika förhandsvisningen använder simulerade priser.
+
+- [ ] Kontrollera att nyckeln ger ett autentiserat svar och att butikssökningen, produktlistan och förpackningsfälten följer API-kontraktet. Registrera vilka butiker i Örnsköldsvik som faktiskt bidrar med godkända produkter.
+- [ ] Jämför verkliga enhetspriser med reservpriser för nötfärs, blandfärs, kycklingfilé, fläskfilé, falukorv, potatis, ris, pasta, gul lök, morot, vispgrädde, crème fraîche, mjölk, ost, ägg och krossade tomater. Notera varor utan användbart pris samt produktens bekräftelsedatum.
+- [ ] Generera en testvecka. Räkna själv mängd gånger enhetspris och jämför med portionspris och veckosumma. Jämför förbrukningskostnaden separat med kostnaden för hela förpackningar.
+- [ ] Kontrollera att en godkänd generering startar uppdateringen när minst sju dagar gått. Generera samtidigt med två testkonton och verifiera en prisreservation och högst 45 anrop. Kontrollera även att upprepade genereringar under spärrtiden ger noll Primat-anrop.
+- [ ] Simulera 401, 429 och nätverksavbrott. Verifiera att matplaneringen fortsätter med senast fungerande prisunderlag eller reservpriser. Kontrollera nationell reservväg när lokal data saknas samt filtrering av extremvärden, dubbletter och ogiltiga förpackningar.
+- [ ] Kontrollera länken till Primat, datum för prisunderlaget och eventuell reservmärkning på recept och matsedel. Jämför appens hämtningstid med produktens bekräftelsedatum.
