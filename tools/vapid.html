@@ -10,34 +10,113 @@
     label { display: block; margin-top: 1rem; }
     input { display: block; width: 100%; padding: 0.4rem; box-sizing: border-box; }
     button { font: inherit; padding: 0.5rem; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+    .feedback { margin: 0.25rem 0 0; }
   </style>
 </head>
 <body>
   <h1>Skapa nycklar för Matvalet</h1>
   <p>Öppna filen lokalt i Chrome. Nycklarna skapas i webbläsaren utan nätverksanrop. Kopiera värdena direkt till Supabase Secrets och Vault och stäng sedan fliken.</p>
-  <button type="button">Skapa nycklar</button>
-  <p role="status"></p>
-  <label>MATVALET_VAPID_PUBLIC<input id="public" readonly></label>
-  <label>MATVALET_VAPID_PRIVATE<input id="private" type="password" readonly></label>
-  <label>MATVALET_CRON_SECRET och matvalet_schedule_secret<input id="cron" type="password" readonly></label>
+  <button type="button" id="generate">Skapa nycklar</button>
+  <p id="generation-status" role="status"></p>
+
+  <section class="key">
+    <label for="public" id="public-label">MATVALET_VAPID_PUBLIC</label>
+    <input id="public" type="text" readonly autocomplete="off" aria-describedby="public-length public-feedback">
+    <div class="actions">
+      <button type="button" data-copy disabled aria-describedby="public-label">Kopiera</button>
+      <span id="public-length" data-length>– tecken</span>
+    </div>
+    <p id="public-feedback" class="feedback" role="status"></p>
+  </section>
+  <section class="key">
+    <label for="private" id="private-label">MATVALET_VAPID_PRIVATE</label>
+    <input id="private" type="password" readonly autocomplete="off" aria-describedby="private-length private-feedback">
+    <div class="actions">
+      <button type="button" data-copy disabled aria-describedby="private-label">Kopiera</button>
+      <button type="button" data-toggle disabled aria-controls="private" aria-describedby="private-label">Visa</button>
+      <span id="private-length" data-length>– tecken</span>
+    </div>
+    <p id="private-feedback" class="feedback" role="status"></p>
+  </section>
+  <section class="key">
+    <label for="cron" id="cron-label">MATVALET_CRON_SECRET och matvalet_schedule_secret</label>
+    <input id="cron" type="password" readonly autocomplete="off" aria-describedby="cron-length cron-feedback">
+    <div class="actions">
+      <button type="button" data-copy disabled aria-describedby="cron-label">Kopiera</button>
+      <button type="button" data-toggle disabled aria-controls="cron" aria-describedby="cron-label">Visa</button>
+      <span id="cron-length" data-length>– tecken</span>
+    </div>
+    <p id="cron-feedback" class="feedback" role="status"></p>
+  </section>
   <script>
-    const button = document.querySelector('button')
-    const status = document.querySelector('[role=status]')
+    const generate = document.querySelector('#generate')
+    const status = document.querySelector('#generation-status')
     const base64url = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
-    for (const field of document.querySelectorAll('input')) field.addEventListener('focus',()=>field.select())
-    button.addEventListener('click',async()=>{
-      button.disabled = true
+    const validEncoding = (value, size) => {
+      if (typeof value !== 'string' || value.length !== Math.ceil(size * 8 / 6) || !/^[A-Za-z0-9_-]+$/.test(value)) return false
+      const decoded = Uint8Array.from(atob(value.replaceAll('-','+').replaceAll('_','/')), char => char.charCodeAt(0))
+      return decoded.length === size && base64url(decoded) === value
+    }
+
+    const fields = Array.from(document.querySelectorAll('.key'), section => {
+      const field = section.querySelector('input')
+      const copy = section.querySelector('[data-copy]')
+      const toggle = section.querySelector('[data-toggle]')
+      const length = section.querySelector('[data-length]')
+      const feedback = section.querySelector('[role=status]')
+
+      function setVisible(visible) {
+        field.type = visible ? 'text' : 'password'
+        toggle.textContent = visible ? 'Dölj' : 'Visa'
+      }
+
+      toggle?.addEventListener('click', () => {
+        setVisible(field.type === 'password')
+        feedback.textContent = ''
+      })
+      copy.addEventListener('click', async () => {
+        feedback.textContent = ''
+        try {
+          await navigator.clipboard.writeText(field.value)
+          feedback.textContent = 'Kopierad till urklippet.'
+        } catch {
+          if (toggle) setVisible(true)
+          field.focus()
+          field.select()
+          feedback.textContent = 'Automatisk kopiering misslyckades. Nyckeln är markerad. Tryck Ctrl+C för att kopiera den.'
+        }
+      })
+
+      return value => {
+        field.value = value
+        length.textContent = value.length + ' tecken'
+        copy.disabled = false
+        if (toggle) toggle.disabled = false
+      }
+    })
+
+    generate.addEventListener('click', async () => {
+      generate.disabled = true
+      status.textContent = 'Skapar och validerar nycklar…'
       try {
         const pair = await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits'])
-        const publicKey = new Uint8Array(await crypto.subtle.exportKey('raw',pair.publicKey))
+        const publicBytes = new Uint8Array(await crypto.subtle.exportKey('raw',pair.publicKey))
         const privateKey = await crypto.subtle.exportKey('jwk',pair.privateKey)
-        document.querySelector('#public').value = base64url(publicKey)
-        document.querySelector('#private').value = privateKey.d
-        document.querySelector('#cron').value = base64url(crypto.getRandomValues(new Uint8Array(32)))
-        status.textContent = 'Klart. Klicka i respektive fält och kopiera med Ctrl+C.'
+        const publicKey = base64url(publicBytes)
+        const cronSecret = base64url(crypto.getRandomValues(new Uint8Array(32)))
+        if (publicBytes[0] !== 4 || !validEncoding(publicKey,65) ||
+            privateKey.kty !== 'EC' || privateKey.crv !== 'P-256' ||
+            privateKey.x !== base64url(publicBytes.slice(1,33)) || privateKey.y !== base64url(publicBytes.slice(33)) ||
+            !validEncoding(privateKey.d,32) || !validEncoding(cronSecret,32)) {
+          throw new Error('Ogiltigt nyckelformat')
+        }
+        const keys = [publicKey, privateKey.d, cronSecret]
+        fields.forEach((show, index) => show(keys[index]))
+        status.textContent = 'Klart. Alla tre nycklar har skapats och validerats.'
       } catch {
-        button.disabled = false
-        status.textContent = 'Nycklarna kunde inte skapas. Spara filen och öppna den lokalt i Chrome.'
+        generate.disabled = false
+        status.textContent = 'Nycklarna kunde inte skapas eller valideras. Öppna den sparade filen lokalt i Chrome och försök igen.'
       }
     })
   </script>
