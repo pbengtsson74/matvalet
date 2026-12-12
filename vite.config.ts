@@ -5,6 +5,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 export default defineConfig(({mode}) => ({
   base: './',
+  build: mode === 'preview' ? {rollupOptions:{input:{app:'index.html',catalog:'catalog.html'}}} : undefined,
   plugins: [react(), {
     name: 'matvalet-offline',
     transformIndexHtml(html) {
@@ -25,11 +26,12 @@ export default defineConfig(({mode}) => ({
     generateBundle(_, bundle) {
       const staticFiles = ['manifest.webmanifest', 'favicon.ico', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'brand-mark.svg']
       staticFiles.push(...readdirSync('public/food').filter(name=>name.endsWith('.webp')).sort().map(name=>'food/'+name))
-      const assets = ['./', './index.html', ...staticFiles.map(name => './' + name), ...Object.keys(bundle).map(name => './' + name)]
+      const assets = ['./', './index.html', ...(mode === 'preview' ? ['./catalog.html'] : []), ...staticFiles.map(name => './' + name), ...Object.keys(bundle).map(name => './' + name)]
       const hash = createHash('sha256')
       for (const file of Object.values(bundle)) hash.update(file.type === 'chunk' ? file.code : file.source)
       for (const name of staticFiles) hash.update(readFileSync('public/' + name))
       hash.update(readFileSync('index.html'))
+      if (mode === 'preview') hash.update(readFileSync('catalog.html'))
       hash.update(readFileSync('vite.config.ts'))
       hash.update(mode)
       const cachePrefix = mode === 'preview' ? 'bengtssons-preview-' : 'matvalet-'
@@ -47,7 +49,7 @@ self.addEventListener("activate", event => event.waitUntil(caches.keys().then(ke
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   if (event.request.mode === "navigate" && event.request.url.startsWith(self.registration.scope)) {
-    event.respondWith(fetch(event.request, { signal: AbortSignal.timeout(3500) }).catch(() => caches.open(cacheName).then(cache => cache.match(assets[0]))));
+    event.respondWith(fetch(event.request, { signal: AbortSignal.timeout(3500) }).catch(() => caches.open(cacheName).then(async cache => (await cache.match(event.request,{ignoreSearch:true})) || cache.match(assets[0]))));
   } else if (assets.includes(event.request.url) && event.request.url.startsWith(foodPath)) {
     event.respondWith(caches.open(cacheName).then(async cache => {
       const known = await cache.match(event.request, { ignoreVary: true });
