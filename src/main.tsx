@@ -151,18 +151,33 @@ function ChoiceSummary({state,onEdit,onRecipe,historical=false}: {state:Snapshot
         const winningId=meal?.original??meal?.proposal
         const winner=state.proposals.find(p=>p.id===winningId)
         const canEdit=!!onEdit&&!paused&&state.proposals.some(p=>p.day===day)
-        const pictured=current??selected
+        if(current&&meal&&!paused) return <li key={day} className="panel choice-day choice-day-final">
+          <FoodPhoto recipe={current.recipe}/>
+          <div className="choice-detail">
+            <span className="choice-weekday">{days[day]}</span>
+            <h3>{current.recipe.name}</h3>
+            <small>{meal.portions} portioner · Ca {money(recipeCost(current.recipe,meal.portions)/meal.portions)} per portion</small>
+            {current.id!==winningId&&<small>Ändrad efter omröstning</small>}
+            <button className="text-button" onClick={()=>onRecipe(current,meal.portions)}>Visa recept</button>
+          </div>
+          <details className="choice-vote-details">
+            <summary>Röstningsdetaljer</summary>
+            <dl>
+              <dt>Min ursprungliga röst</dt><dd>{selected?.recipe.name??'Ingen röst registrerad'}</dd>
+              <dt>Vinnande maträtt</dt><dd>{winner?.recipe.name??'Uppgift saknas'}</dd>
+              {selected&&<><dt>Vann mitt val?</dt><dd>{selected.id===winningId?'Ja':'Nej'}</dd></>}
+              {meal.decider&&<><dt>Utslagsröst</dt><dd>{state.members.find(m=>m.id===meal.decider)?.name??'Familjemedlem'}</dd></>}
+            </dl>
+          </details>
+        </li>
         return <li key={day} className="panel choice-day">
-          {pictured&&!paused&&<FoodPhoto recipe={pictured.recipe}/>}
+          {selected&&!paused&&<FoodPhoto recipe={selected.recipe}/>}
           <div className="choice-detail"><strong>{days[day]}</strong>
-            <span className="choice-state">{paused?'Överhoppad':selected?(current?'Egen röst: ':'')+selected.recipe.name:'Inget val registrerat'}</span>
-            {!paused&&winner&&<small>Vann: {winner.recipe.name}{selected?selected.id===winningId?' · Ditt val vann':' · Ditt val vann inte':''}{meal?.decider?' · Utslagsröst: '+(state.members.find(m=>m.id===meal.decider)?.name??'Familjemedlem'):''}</small>}
-            {!paused&&current&&meal&&<small><strong>Aktuell rätt: {current.recipe.name}</strong> · {meal.portions} port. · Ca {money(recipeCost(current.recipe,meal.portions)/meal.portions)} per portion</small>}
-            {selected&&!current&&!paused&&<small>Ca {money(selected.recipe.price)} per portion</small>}
+            <span className="choice-state">{paused?'Överhoppad':selected?.recipe.name??'Inget val registrerat'}</span>
+            {selected&&!paused&&<small>Ca {money(selected.recipe.price)} per portion</small>}
           </div>
           <div className="choice-buttons">
-            {current&&meal&&!paused&&<button className="text-button" onClick={()=>onRecipe(current,meal.portions)}>Aktuellt recept</button>}
-            {selected&&!paused&&selected.id!==current?.id&&<button className="text-button" onClick={()=>onRecipe(selected)}>{current?'Mitt recept':'Recept'}</button>}
+            {selected&&!paused&&<button className="text-button" onClick={()=>onRecipe(selected)}>Recept</button>}
             {canEdit&&<button className="text-button" onClick={()=>onEdit(day)}>{selected?'Ändra val':'Välj rätt'}</button>}
           </div>
         </li>

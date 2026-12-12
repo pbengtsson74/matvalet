@@ -412,3 +412,15 @@ dialog::backdrop {background:#14231cb0}
 .week-controls .week-pill {margin:0}
 .week-controls .text-button {min-height:44px}
 .week-controls .secondary {width:44px;padding:0}
+
+.choice-day-final {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:4px 12px;padding:12px}
+.choice-day-final .food-photo {width:clamp(72px,20vw,108px)}
+.choice-day-final h3 {margin:0;font-size:17px}
+.choice-day-final .choice-weekday {color:var(--muted);font-size:13px;font-weight:650}
+.choice-day-final .choice-detail small {font-size:13px}
+.choice-day-final .text-button {justify-self:start;min-height:44px}
+.choice-vote-details {grid-column:1/-1;border-top:1px solid var(--line);font-size:13px}
+.choice-vote-details summary {cursor:pointer;padding:12px 0;min-height:44px;color:var(--muted)}
+.choice-vote-details dl {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:6px 12px;margin:0 0 8px;overflow-wrap:anywhere}
+.choice-vote-details dt {color:var(--muted)}
+.choice-vote-details dd {margin:0}
