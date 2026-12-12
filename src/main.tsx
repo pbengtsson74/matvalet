@@ -285,7 +285,7 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onChange,onWeek,hom
     </Empty>
     : done && (home||!editing) ? <Empty icon={<UsersRound/>} title="Dina val är sparade" description="Du kan ändra dina val tills båda har bekräftat. Öppna Mina val för att ändra en dag.">
       <div className="member-status">{state.members.map(m=><span key={m.id}>{m.done?<CircleCheck size={16}/>:<Clock3 size={16}/>} {m.name} · {m.done?'Klar':'Väntar'}</span>)}</div>
-      {demo && state.admin && (!isPreview||state.members.length===2) && <button className="primary" disabled={busy} onClick={async()=>{if(await run('demoGuest')) onMenu()}}>Prova familjemedlemmens röst <ArrowRight size={17}/></button>}
+      {demo && state.admin && (!isPreview||previewHome()?.guest?.id==='guest') && <button className="primary" disabled={busy} onClick={async()=>{if(await run('demoGuest')) onMenu()}}>Prova familjemedlemmens röst <ArrowRight size={17}/></button>}
     </Empty> : <>
       {done&&<p className="pause-note">Ett nytt val tar bort din tidigare bekräftelse. Du behöver bekräfta på nytt.</p>}
       <div className="step-grid" aria-label="Veckodagar">
@@ -591,7 +591,7 @@ function PreviewInvite({token}: {token:string}) {
   const kind=previewInvitationKind(token)
   return <main className="auth-page"><section className="auth-card">
     <Brand/><h1>{kind==='household'?'Starta ett testhushåll':'Gå med i ett testhushåll'}</h1>
-    <p>Använd en påhittad e-postadress. Inbjudningar i förhandsvisningen fungerar i samma webbläsarprofil.</p>
+    <p>Använd en påhittad e-postadress. Öppna länken i en egen flik i samma webbläsarprofil och använd den fliken som mottagare.</p>
     {kind?<form onSubmit={async event=>{
       event.preventDefault()
       const fields=new FormData(event.currentTarget)
@@ -611,7 +611,32 @@ function PreviewInvite({token}: {token:string}) {
   </section></main>
 }
 
+function MemberRole({state,member}: {state:Snapshot;member:Snapshot['members'][number]}) {
+  const role=member.role??(state.members[0]?.id===member.id?'admin':'member')
+  return <span className="household-person"><span>{member.name}{member.id===state.me?' (du)':''}</span><small>{role==='admin'?'Administratör':'Medlem'}</small></span>
+}
+
+function SharedPlanning({state}: {state:Snapshot}) {
+  const config=state.settings
+  const rows=[
+    ['Middagsdagar',config.days.map(day=>days[day]).join(', ')],
+    ['Förslag per dag',config.options],
+    ['Middagsportioner',config.dinner],
+    ['Extra matlådor',config.boxes],
+    ['Max tillagningstid',config.minutes+' min'],
+    isPreview?['Maxpris per portion',config.maxPerPortion?money(config.maxPerPortion):'Ingen övre gräns']:['Undvik upprepning',config.avoidWeeks+' veckor'],
+    ['Uteslutna ingredienser',config.exclude.join(', ')||'Inga'],
+    ['Budgetläge',config.budget?'På':'Av'],
+    ...(!isPreview?[['AI för matförslag',config.ai?'På':'Av']]:[]),
+  ]
+  return <section className="settings-card panel" aria-label="Gemensamma matval"><h2><CookingPot size={23}/> Gemensamma matval</h2>
+    <p>Hushållets administratör kan ändra de gemensamma inställningarna.</p>
+    <dl>{rows.map(([label,value])=><div key={label} className="shared-planning-row"><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+  </section>
+}
+
 function HouseholdSettings({state,busy,run,notice}: {state:Snapshot;busy:boolean;run:Run;notice:(msg:string)=>void}) {
+  const [householdName,setHouseholdName]=useState<string>()
   const [email,setEmail]=useState('')
   const [kind,setKind]=useState<'member'|'household'>(state.members.length>=2?'household':'member')
   const [invite,setInvite]=useState<{id:string;link:string}>()
@@ -623,10 +648,17 @@ function HouseholdSettings({state,busy,run,notice}: {state:Snapshot;busy:boolean
     <h3>Aktiva medlemmar</h3>
     <ul className="people">{state.members.map(member=><li key={member.id}>
       <span className="avatar">{member.name.slice(0,1).toUpperCase()}</span>
-      <span>{member.name}{member.id===state.me?' (du)':''}</span>
+      <MemberRole state={state} member={member}/>
       {state.admin&&member.id!==state.me&&<button type="button" className="text-button" disabled={busy} onClick={()=>setRemoving(member)}>Ta bort</button>}
     </li>)}</ul>
     {state.admin&&<>
+      <form onSubmit={async event=>{
+        event.preventDefault()
+        if(await run('renameHousehold',{name:householdName??state.family})){setHouseholdName(undefined);notice('Hushållsnamnet sparades.')}
+      }}>
+        <label>Hushållsnamn<input required maxLength={50} value={householdName??state.family} onChange={event=>setHouseholdName(event.target.value)}/></label>
+        <button className="secondary" disabled={busy||householdName===undefined||householdName.trim()===state.family}>Spara hushållsnamn</button>
+      </form>
       <h3>Bjud in</h3>
       {isPreview&&<p>Använd påhittade e-postadresser i förhandsvisningen.</p>}
       <form onSubmit={async event=>{
@@ -696,7 +728,7 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
         <button className="primary" disabled={busy}>Spara mina preferenser</button>
       </form>
     </section>
-    {state.admin&&<section className="settings-card panel"><h2><CookingPot size={23}/> Gemensamma matval</h2>
+    {state.admin?<section className="settings-card panel"><h2><CookingPot size={23}/> Gemensamma matval</h2>
       <form onSubmit={async e=>{
         e.preventDefault()
         if(!config.days.length){notice('Välj minst en middagsdag.');return}
@@ -714,7 +746,7 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
         <p className="form-note">Matvalet skickar kända matpreferenser och tidigare maträttsnamn till Cloudflare Workers AI när AI är aktiverat. Skriv endast uppgifter om mat.</p></>}
         <button className="primary" disabled={busy}>Spara gemensamma inställningar</button>
       </form>
-    </section>}
+    </section>:<SharedPlanning state={state}/>}
     <section className="settings-card panel"><h2><Settings2 size={23}/> Utseende</h2><label>Tema<select value={theme} onChange={e=>setTheme(e.target.value as Theme)}><option value="system">Följ systemet</option><option value="light">Ljust</option><option value="dark">Mörkt</option></select></label></section>
     {state.admin&&<section className="settings-card panel"><h2><CalendarDays size={23}/> Veckans röstning</h2>
       {isPreview?<p>Fastställda rätter spärras i kommande planering om ingen aktiv medlem har sparat dem som favorit.</p>:<p>{state.attempts} av 3 AI-försök använda den här veckan.</p>}
@@ -727,8 +759,8 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
     {demo&&!isPreview&&<section className="settings-card panel"><h2>Simulerat prisunderlag</h2><p>Prova uppdatering, äldre priser, reservvärden och API-avbrott med testdata.</p><div className="settings-actions">
       {[['fresh','Uppdaterade testpriser'],['stale','Äldre testpriser'],['reserve','Reservvärden'],['error','Simulera API-avbrott']].map(([scenario,label])=><button key={scenario} className="secondary" disabled={busy} onClick={async()=>{if(await run('demoPrices',{scenario}))notice(scenario==='error'?'API-avbrott. Senast sparade underlag används.':'Testpriser uppdaterade.')}}>{label}</button>)}
     </div></section>}
-    {isPreview&&state.admin&&<section className="settings-card panel"><h2>Testdata</h2><label>Testperson för favoriter och matpreferenser<select value={state.favoriteMember} disabled={busy} onChange={e=>void run('favoriteMember',{member:e.target.value})}><option value="you">Du</option><option value="guest" disabled={!previewHome()?.guest}>Familjemedlem</option></select></label>
-      <p>Testpersonens byte påverkar favoriter och matpreferenser. Familjemedlemmens röst simuleras separat.</p>
+    {isPreview&&state.admin&&<section className="settings-card panel"><h2>Testdata</h2>{previewHome()?.guest?.id==='guest'&&<><label>Testperson för favoriter och matpreferenser<select value={state.favoriteMember} disabled={busy} onChange={e=>void run('favoriteMember',{member:e.target.value})}><option value="you">Du</option><option value="guest" disabled={!previewHome()?.guest}>Familjemedlem</option></select></label>
+      <p>Testpersonens byte påverkar favoriter och matpreferenser. Familjemedlemmens röst simuleras separat.</p></>}
       <a className="text-button" href="./catalog.html?expanded=1">Granska planeringskatalogen</a>
       <a className="text-button" onClick={dropPreviewViewer} href={new URLSearchParams(location.search).get('household')==='2'?'./#settings':'./?household=2#settings'}>Byt testhushåll</a>
       {!!state.unmatchedHistory?.length&&<p>Historik utan säker rättgrupp: {state.unmatchedHistory.join(', ')}.</p>}
@@ -911,7 +943,7 @@ function App() {
   if(previewInvite) return <PreviewInvite token={previewInvite}/>
   if (!state && loading) return <div className="startup"><Brand/><LoaderCircle className="spin" aria-label="Laddar Matvalet"/></div>
   if (!state && error) return <div className="startup"><Brand/><p role="alert">{error}</p><button className="primary" onClick={()=>void refresh()}>Försök igen</button></div>
-  if(!state&&isPreview) return <main className="startup"><Brand/><p>Du har inget aktivt medlemskap i det här testhushållet.</p><a className="secondary" href="./" onClick={dropPreviewViewer}>Till förhandsvisningen</a></main>
+  if(!state&&isPreview) return <main className="startup"><Brand/><p>Du har inget aktivt medlemskap i det här testhushållet.</p><a className="secondary" href="./" onClick={dropPreviewViewer}>Öppna det förberedda testhushållet</a></main>
   if (!state) return demo?<div className="startup"><Brand/><LoaderCircle className="spin" aria-label="Laddar Matvalet"/></div>:<Auth signedIn={authenticated} reload={refresh}/>
   const currentNav=view==='menu'?'home':view
   return <div className="shell">

@@ -1,4 +1,4 @@
-import { previewHousehold, storagePrefix } from './runtime'
+import { previewHousehold, previewViewer as viewer, previewViewerKey as viewerKey, storagePrefix } from './runtime'
 
 export interface PendingInvite {id:string;email:string;kind:'member'|'household';expires:string}
 interface DemoHousehold {name:string;admin:string;adminId?:string;guest?:{id:string;name:string;email:string}}
@@ -6,7 +6,6 @@ interface DemoInvite extends PendingInvite {token:string;household:number;used?:
 interface Registry {homes:Record<number,DemoHousehold>;invites:DemoInvite[]}
 
 const registryKey=storagePrefix+'-household-simulation'
-const viewerKey=registryKey+'-viewer'
 const seed=():Registry=>({
   homes:{
     1:{name:'Bengtssons',admin:'Du',guest:{id:'guest',name:'Familjemedlem',email:'medlem@example.test'}},
@@ -22,9 +21,6 @@ function save(value:Registry) {localStorage.setItem(registryKey,JSON.stringify(v
 const live=(invite:DemoInvite)=>!invite.used&&Date.parse(invite.expires)>Date.now()
 
 export function previewHome() {return read().homes[previewHousehold]}
-function viewer():{household:number;id:string}|null {
-  try {return JSON.parse(sessionStorage.getItem(viewerKey)??'null')} catch {return null}
-}
 export function previewViewerActive() {
   const seat=viewer()
   const home=previewHome()
@@ -54,6 +50,12 @@ export async function previewHouseholdCommand(action:string,data:Record<string,u
   return transact(state=>{
     const home=state.homes[previewHousehold]
     if(!home||!previewIsAdmin()) throw new Error('Bara hushållets administratör kan hantera inbjudningar.')
+    if(action==='renameHousehold'){
+      const name=typeof data.name==='string'?data.name.trim():''
+      if(!name||name.length>50) throw new Error('Ange ett hushållsnamn med 1–50 tecken.')
+      home.name=name
+      return {}
+    }
     if(action==='householdInvite'){
       const email=String(data.email??'').trim().toLowerCase()
       const kind=data.kind

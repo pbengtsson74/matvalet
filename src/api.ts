@@ -1,6 +1,6 @@
 import { previewHome, previewIsAdmin, previewViewerActive, previewPendingInvites, previewHouseholdCommand, type PendingInvite } from './households-preview'
 import { createClient } from '@supabase/supabase-js'
-import { isPreview, scheduleKey, householdSuffix, storagePrefix } from './runtime'
+import { isPreview, scheduleKey, householdSuffix, previewHousehold, storagePrefix } from './runtime'
 import { dateAt, decide, defaults, emptyPreferences, groceries, mondayOf, weekAt, type Ingredient, type Item, type Meal, type Preferences, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceRecipe, type PriceBook } from '../supabase/functions/_shared/pricing.ts'
 import { dishGroupOf, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError, type SelectionShortage } from './catalog/planner'
@@ -10,11 +10,11 @@ import { fallback, fits, reserve } from '../supabase/functions/_shared/recipes.t
 
 export interface Snapshot {
   shortage?:SelectionShortage
-  pendingInvites?:PendingInvite[]
+  pendingInvites?:PendingInvite[]; householdId?:string
   favorites?:Proposal[]; favoriteMember?:string; unmatchedHistory?:string[]
   canPlan?:boolean; archived?:boolean; replanning?:boolean; archivedPlans?:{id:string;savedAt:string}[]
   me: string; meName: string; admin: boolean; family: string
-  settings: Settings; preferences: Preferences; members: {id:string;name:string;done:boolean}[]
+  settings: Settings; preferences: Preferences; members: {id:string;name:string;done:boolean; role?:'admin'|'member'}[]
   start: string; currentStart: string; weekId: string | null
   temporaryExclusions?:string[]; plannedDays?:number[]; pausedDays?:number[]; activeDays?:number[]; pauseDates?:string[]
   status: 'waiting'|'generating'|'open'|'ready'|'paused'; source: 'ai'|'reserve'|'catalog'|null; error: string | null; attempts: number
@@ -28,7 +28,7 @@ export const demo = !supabase
 const dataKey = storagePrefix + '-example-v1' + householdSuffix
 const favoriteMemberKey=dataKey+'-favorite-member'
 const votingMember=()=>isPreview&&!previewIsAdmin()?'guest':'you'
-const testPerson=()=>isPreview&&(votingMember()==='guest'||(previewHome()?.guest&&sessionStorage.getItem(favoriteMemberKey)==='guest'))?'guest':'you'
+const testPerson=()=>isPreview&&(votingMember()==='guest'||(previewHome()?.guest?.id==='guest'&&sessionStorage.getItem(favoriteMemberKey)==='guest'))?'guest':'you'
 const withExampleLock = <T>(run:()=>T) => isPreview && navigator.locks
   ? navigator.locks.request(dataKey,run)
   : Promise.resolve().then(run)
@@ -134,18 +134,18 @@ function finalizeExample(state: Example,week:ExampleWeek,start:string) {
   const result=decide(week.proposals.filter(p=>active.includes(p.day)),week.ballots,['you','guest'],state.next)
   state.next=result.next
   week.finalizedGuest=isPreview?(previewHome()?.guest?.id??'guest'):'guest'
-  week.meals=result.meals.map(meal=>({...meal,decider:meal.decider==='guest'?week.finalizedGuest:meal.decider,original:meal.proposal}))
+  week.meals=result.meals.map(meal=>({...meal,decider:meal.decider==='guest'?week.finalizedGuest:meal.decider==='you'?(previewHome()?.adminId??'you'):meal.decider,original:meal.proposal}))
   week.items=groceries(week.meals,week.proposals,week.items)
   week.status='ready'
 }
 
-function exampleVotes(week:ExampleWeek,guestId:string) {
+function exampleVotes(week:ExampleWeek,guestId:string,adminId:string) {
   const historicalGuest=week.finalizedGuest??'guest'
   const member=votingMember()
   return {
     votes:member==='guest'&&week.status==='ready'&&guestId!==historicalGuest?{}:week.ballots[member]??{},
     results:week.done.length===2?Object.entries(week.ballots).flatMap(([user,votes])=>
-      Object.entries(votes).map(([day,proposal])=>({user:user==='guest'?historicalGuest:user,day:+day,proposal}))):[],
+      Object.entries(votes).map(([day,proposal])=>({user:user==='guest'?historicalGuest:adminId,day:+day,proposal}))):[],
   }
 }
 
@@ -218,6 +218,7 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
   }
   const home=isPreview?previewHome():undefined
   const member=votingMember()
+  const adminId=home?.adminId??'you'
   const favoriteMember=testPerson()
   const favorites=(state.favorites?.[favoriteMember]??[]).flatMap(group=>{
     const entry=planningCatalog.find(entry=>entry.dishGroup===group)
@@ -232,14 +233,14 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
     error:week.shortage||/^Det behövs \d+ olika rättgrupper, men bara/.test(week.error??'')?null:week.error,
     shortage:week.shortage,meals:week.meals,items:week.items,
     archivedPlans:week.archivedPlans?.map(({id,savedAt})=>({id,savedAt})),settings:state.settings,ratings:state.ratings,preferences:favoriteMember==='guest'?(state.guestPreferences??emptyPreferences):state.preferences,
-    pauseDates:state.pauses,start,currentStart,weekId:'example-'+start,family:home?.name??'Min familj',
-    me:member==='guest'?(home?.guest?.id??'guest'):'you',meName:member==='guest'?(home?.guest?.name??'Familjemedlem'):state.name,admin:member==='you',pendingInvites:isPreview&&member==='you'?previewPendingInvites():undefined,source:isPreview?'catalog':'reserve',attempts:0,
+    pauseDates:state.pauses,start,currentStart,weekId:'example-'+start,family:home?.name??'Min familj',householdId:isPreview?'preview-'+previewHousehold:undefined,
+    me:member==='guest'?(home?.guest?.id??'guest'):adminId,meName:member==='guest'?(home?.guest?.name??'Familjemedlem'):state.name,admin:member==='you',pendingInvites:isPreview&&member==='you'?previewPendingInvites():undefined,source:isPreview?'catalog':'reserve',attempts:0,
     ...(isPreview?{favorites,favoriteMember,unmatchedHistory:exampleHistory(state,start,true).unmatched}:{}),
     status:!plan.activeDays.length?'paused':week.status!=='ready'&&
       (isPreview?plan.activeDays.some(day=>!week.proposals.some(p=>p.day===day)):!!week.error)?'waiting':week.status,
-    members:[{id:'you',name:state.name,done:week.done.includes('you')},...(!isPreview||home?.guest?[{id:home?.guest?.id??'guest',name:home?.guest?.name??'Familjemedlem',done:week.done.includes('guest')}]:[])],
+    members:[{id:adminId,name:state.name,role:'admin',done:week.done.includes('you')},...(!isPreview||home?.guest?[{id:home?.guest?.id??'guest',name:home?.guest?.name??'Familjemedlem',role:'member' as const,done:week.done.includes('guest')}]:[])],
     proposals:week.proposals.map(p=>!isPreview&&p.recipe.pricing?p:{...p,recipe:priceRecipe(p.recipe,isPreview?undefined:state.prices)}).filter(p=>plan.activeDays.includes(p.day)),
-    ...exampleVotes(week,home?.guest?.id??'guest'),
+    ...exampleVotes(week,home?.guest?.id??'guest',adminId),
     history:[...history.entries()].map(([start,status])=>({start,status})).filter(entry=>entry.start!==start||!!week.archivedPlans?.length).sort((a,b)=>b.start.localeCompare(a.start)),
   }
 }
@@ -290,7 +291,7 @@ export async function command(action: string, data: Record<string,unknown> = {})
   }
   return withExampleLock(async()=>{
     if(isPreview&&!previewViewerActive()) throw new Error('Ditt medlemskap är inte längre aktivt.')
-    if(isPreview&&['householdInvite','revokeHouseholdInvite','removeHouseholdMember'].includes(action)) {
+    if(isPreview&&['householdInvite','revokeHouseholdInvite','removeHouseholdMember','renameHousehold'].includes(action)) {
       const result=await previewHouseholdCommand(action,data)
       if(action==='removeHouseholdMember'){
         const state=readExample()
@@ -305,6 +306,9 @@ export async function command(action: string, data: Record<string,unknown> = {})
       return result
     }
     if(isPreview&&!previewIsAdmin()&&['reset','favoriteMember','settings','close','demoGuest'].includes(action)) throw new Error('Bara hushållets administratör kan göra det.')
+    if(isPreview&&(action==='demoGuest'||action==='favoriteMember')&&previewHome()?.guest?.id!=='guest') {
+      throw new Error('Byt till medlemmens egen flik.')
+    }
     return exampleCommand(action,data)
   })
 }
@@ -418,8 +422,8 @@ function readExampleArchive(start:string,revision:string):Snapshot {
   if(!saved) throw new Error('Den tidigare planeringen kunde inte hämtas.')
   const base=makeExampleSnapshot(start)
   return {...base,archived:true,status:'ready',items:saved.items,meals:saved.meals,proposals:isPreview?saved.proposals.map(p=>({...p,recipe:priceRecipe(p.recipe)})):saved.proposals,
-    members:base.members.map(member=>({...member,done:member.id==='you'?saved.done.includes('you'):member.id===(saved.finalizedGuest??'guest')&&saved.done.includes('guest')})),
-    ...exampleVotes(saved,previewHome()?.guest?.id??'guest')}
+    members:base.members.map(member=>({...member,done:member.role==='admin'?saved.done.includes('you'):member.id===(saved.finalizedGuest??'guest')&&saved.done.includes('guest')})),
+    ...exampleVotes(saved,previewHome()?.guest?.id??'guest',previewHome()?.adminId??'you')}
 }
 export interface RecipeChange {all?:boolean; version?:string; day?:number;slot?:number;exclusions?:string[];replan?:{confirmed:true;ackPurchased:boolean}}
 export async function generate(manual = false, requested?: string, change?:RecipeChange) {

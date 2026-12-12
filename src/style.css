@@ -590,3 +590,7 @@ body {font-size:15px}
 
 .household-settings .people li { flex-wrap: wrap; }
 .household-settings .people li > span:not(.avatar) { min-width: 0; overflow-wrap: anywhere; }
+
+.household-person { display: grid; gap: .15rem; flex: 1; }
+.shared-planning-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; padding-block: .35rem; }
+.shared-planning-row dd { margin: 0; overflow-wrap: anywhere; }

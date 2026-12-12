@@ -83,10 +83,18 @@ begin
 
  m:=public.mat_lock_member(uid);
  if m.user_id is null then raise exception 'Anslut till ett hushåll först.'; end if;
- if action not in ('householdInvite','revokeHouseholdInvite','removeHouseholdMember') then
+ if m.seat<>0 and action in ('settings','close','householdInvite','revokeHouseholdInvite','removeHouseholdMember','renameHousehold') then
+  raise exception 'Bara hushållets administratör kan utföra den här åtgärden.';
+ end if;
+ if action not in ('householdInvite','revokeHouseholdInvite','removeHouseholdMember','renameHousehold') then
   return public.mat_command_legacy(action,data);
  end if;
- if m.seat<>0 then raise exception 'Bara hushållets administratör kan hantera medlemmar och inbjudningar.'; end if;
+ if action='renameHousehold' then
+  if jsonb_typeof(data->'name') is distinct from 'string' or coalesce(length(btrim(data->>'name')),0) not between 1 and 50
+   then raise exception 'Ange ett hushållsnamn med 1–50 tecken.'; end if;
+  update public.families set name=btrim(data->>'name') where id=m.family;
+  return '{}'::jsonb;
+ end if;
  if action='householdInvite' then
   email_address:=lower(btrim(data->>'email'));
   invite_kind:=data->>'kind';
@@ -130,7 +138,7 @@ alter function public.mat_snapshot(date) rename to mat_snapshot_before_household
 revoke all on function public.mat_snapshot_before_households(date) from public,anon,authenticated;
 create function public.mat_snapshot(requested date default null) returns jsonb
 language plpgsql security definer set search_path='' as $$
-declare m public.members; snapshot jsonb; pending jsonb;
+declare m public.members; snapshot jsonb; pending jsonb; people jsonb;
 begin
  if auth.uid() is null then raise exception 'Logga in för att fortsätta.'; end if;
  select * into m from public.members where user_id=auth.uid();
@@ -141,7 +149,10 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('id',i.id,'email',i.email,'kind',i.kind,'expires',i.expires) order by i.expires),'[]')
    into pending from public.mat_household_invites i where i.family=m.family and i.expires>now() and i.used is null and i.revoked is null;
  end if;
- return snapshot||jsonb_build_object('pendingInvites',coalesce(pending,'[]'));
+ select jsonb_agg(entry.person||jsonb_build_object('role',case when member.seat=0 then 'admin' else 'member' end) order by member.seat)
+  into people from jsonb_array_elements(snapshot->'members') entry(person)
+  join public.members member on member.user_id::text=entry.person->>'id' and member.family=m.family;
+ return snapshot||jsonb_build_object('householdId',m.family,'members',coalesce(people,'[]'),'pendingInvites',coalesce(pending,'[]'));
 end $$;
 revoke all on function public.mat_snapshot(date) from public,anon;
 grant execute on function public.mat_snapshot(date) to authenticated;
@@ -156,6 +167,8 @@ declare m public.members;
 begin
  m:=public.mat_lock_member(actor);
  if m.user_id is null then raise exception 'Anslut till ett hushåll först.'; end if;
+ if m.seat<>0 and (manual or scheduled or replan_ack is not null or change_day is not null or change_slot is not null or exclusions is not null)
+ then raise exception 'Bara hushållets administratör kan ändra planeringen.'; end if;
  return public.mat_claim_week_plan_before_households(actor,manual,has_ai,requested,scheduled,change_day,change_slot,exclusions,replan_ack);
 end $$;
 revoke all on function public.mat_claim_week_plan(uuid,boolean,boolean,date,boolean,integer,integer,jsonb,boolean) from public,anon,authenticated;

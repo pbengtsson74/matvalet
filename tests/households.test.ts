@@ -56,6 +56,37 @@ it('kräver verifierad mottagare, avvisar utgångna, ersatta och återkallade l�
   await expect(invite(alice,'third@example.test')).rejects.toThrow(/två medlemmar/)
 })
 
+it('skiljer på hushålls-ID, användar-ID och roller och nekar direkta administrativa anrop',async()=>{
+  const admin=await read<Snapshot>(db,alice)
+  const member=await read<Snapshot>(db,bob)
+  expect(member.householdId).toBeTruthy()
+  expect(member.householdId).toBe(admin.householdId)
+  expect(member.me).not.toBe(admin.me)
+  expect(member.members).toEqual(admin.members)
+  expect(member.members.find(person=>person.id===member.me)?.role).toBe('member')
+  expect(admin.members.find(person=>person.id===admin.me)?.role).toBe('admin')
+  expect(member.settings).toEqual(admin.settings)
+  const spoof={family:admin.householdId,memberId:admin.me,user_id:admin.me,admin:true}
+  for(const [action,data] of [
+    ['settings',{settings:admin.settings}],
+    ['close',{start:admin.start,confirmed:true}],
+    ['householdInvite',{email:'fake@example.test',kind:'household'}],
+    ['revokeHouseholdInvite',{inviteId:admin.pendingInvites?.[0]?.id}],
+    ['removeHouseholdMember',{confirmed:true}],
+    ['renameHousehold',{name:'Obehörigt namn'}],
+  ] as const) await expect(rpc(db,bob,action,{...spoof,...data})).rejects.toThrow(/administratör/)
+  await expect(query(db,'authenticated',bob,'select public.mat_notification_settings($1,null,null,null) value',[{}])).rejects.toThrow(/administratör/)
+  await expect(query(db,'authenticated',bob,'select public.mat_claim_week_plan($1,true,false,$2,false,null,null,null,true) value',[alice,admin.start])).rejects.toThrow(/permission denied/)
+  await expect(query(db,'service_role',null,'select public.mat_claim_week_plan($1,true,false,$2,false,null,null,null,true) value',[bob,admin.start])).rejects.toThrow(/administratör/)
+  await rpc(db,alice,'renameHousehold',{name:'Bengtssons test'})
+  expect((await read<Snapshot>(db,bob)).family).toBe('Bengtssons test')
+  await rpc(db,alice,'renameHousehold',{name:'Bengtssons'})
+  await expect(query(db,'authenticated',bob,"select public.mat_notification_settings(null,array['ready'],null,null) value")).resolves.toMatchObject({kinds:['ready']})
+  const pauseDate=new Date(Date.now()+21*86400000).toISOString().slice(0,10)
+  await expect(rpc(db,bob,'pause',{from:pauseDate,to:pauseDate,confirmed:true,paused:true})).resolves.toMatchObject({changed:1})
+  await rpc(db,bob,'pause',{from:pauseDate,to:pauseDate,confirmed:true,paused:false})
+})
+
 it('isolerar samtidiga hushåll, röstsekretess och tjänsteanrop',async()=>{
   const [a,b]=await Promise.all([claim(alice),claim(other)])
   expect(a?.start).toBe(b?.start)
