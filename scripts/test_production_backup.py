@@ -54,17 +54,36 @@ class DiagnosticTests(unittest.TestCase):
         options = backup.pooler_options(' ' + DSN + '?sslmode=disable\n', ' ' + PROJECT)
         self.assertEqual(options['PGPASSWORD'], PASSWORD)
         self.assertEqual(options['PGSSLMODE'], 'verify-full')
-        self.assertEqual(options['PGSSLROOTCERT'], 'system')
+        self.assertEqual(options['PGSSLROOTCERT'], backup.CA_BUNDLE)
         self.assertEqual(options['PGPORT'], '5432')
 
     def test_connection_error_does_not_log_external_text(self):
         for message in ('', DSN):
             fake = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(message))
-            with self.assertRaisesRegex(backup.BackupError, '^DB11:') as caught:
-                backup.snapshot_inventory(fake)
+            with self.assertRaisesRegex(backup.BackupError, '^DB11-OTHER:') as caught:
+                backup.snapshot_inventory(fake, lambda: DSN.encode())
             self.assertNotIn(DSN, str(caught.exception))
             self.assertNotIn(PASSWORD, str(caught.exception))
             self.assertEqual(fake.stdin.getvalue(), 'SELECT 1;\n')
+
+    def test_classifies_libpq_and_pooler_failures_without_raw_output(self):
+        samples = {
+            'DB11-DNS': f'could not translate host name "{HOST}" to address: Name or service not known',
+            'DB11-NETWORK': f'connection to server at "{HOST}", port 5432 failed: Connection refused',
+            'DB11-TIMEOUT': 'connection failed: timeout expired',
+            'DB11-TLS': 'SSL error: certificate verify failed',
+            'DB11-AUTH': 'FATAL: password authentication failed for user "postgres.certificateandtenant"',
+            'DB11-POOLER': 'FATAL: Tenant or user not found',
+            'DB11-OTHER': 'FATAL: database does not exist',
+        }
+        for code, diagnostic in samples.items():
+            with self.subTest(code=code):
+                # Include a synthetic secret-like string to check redaction.
+                text = backup.connection_error(f'psql: error: {diagnostic}\n{DSN}'.encode())
+                self.assertTrue(text.startswith(code + ':'))
+                for sensitive in (DSN, PASSWORD, ENCODED, HOST, diagnostic):
+                    self.assertNotIn(sensitive, text)
+        self.assertTrue(backup.connection_error(b'FATAL: role "fixture" does not exist').startswith('DB11-POOLER:'))
 
 
 if __name__ == '__main__':

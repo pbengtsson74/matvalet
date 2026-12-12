@@ -42,9 +42,15 @@ Om ett privat backup-repository ännu saknas:
 | DB08 | Lösenordsdelen saknas. Bygg en ny URI med det okodade databaslösenordet. |
 | DB09 | En lösenordsplatshållare finns kvar. Använd databasens faktiska lösenord. |
 | DB10 | Lösenordet är ogiltigt URI-kodat. Mata in det okodade lösenordet i hjälpsidan. |
-| DB11 | Formatkontrollerna godkändes men databasanslutningen misslyckades. Kontrollera lösenord, projektstatus och nätverks- eller TLS-åtkomst. TLS ska fortsatt verifieras. |
+| DB11-DNS | Poolerns värdnamn kunde inte slås upp. Kontrollera servernamnet från Supabase och eventuella driftstörningar. |
+| DB11-NETWORK | Nätverksanslutningen avvisades eller bröts. Kontrollera projektstatus och nätverksrestriktioner. |
+| DB11-TIMEOUT | Anslutningen nådde tidsgränsen. Kontrollera driftstatus och nätverksåtkomst. |
+| DB11-TLS | TLS eller certifikatverifiering misslyckades. Behåll `verify-full` vid felsökning. |
+| DB11-AUTH | Autentiseringen avvisades. Kontrollera databaslösenordet från projektets anslutningsinställningar. |
+| DB11-POOLER | Poolern känner inte igen användaren eller projektet. Kontrollera att Session Pooler-URI:n kommer från rätt projekt och region. |
+| DB11-OTHER | PostgreSQL-klienten misslyckades med ett fel som inte kunde klassificeras säkert. Kontrollera Supabases driftstatus och att projektet är aktivt. |
 
-Loggen visar endast kod och felbeskrivning. Ofullständig export eller misslyckad verifiering har egna fel och laddar aldrig upp en artefakt som godkänd backup.
+Före anslutningen kontrollerar skriptet att PostgreSQL-variablerna når Docker och att GitHub-runnerns systemförråd med CA-certifikat monterats skrivskyddat och kan läsas i containern. PostgreSQL använder det certifikatpaketet med `verify-full`. Anslutningsdiagnostiken klassificeras internt. Loggen visar endast kod och felbeskrivning. Ofullständig export eller misslyckad verifiering har egna fel och laddar aldrig upp en artefakt som godkänd backup.
 
 ## Vad körningen verifierar
 

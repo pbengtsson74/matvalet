@@ -11,6 +11,7 @@ import tempfile
 from urllib.parse import unquote, urlsplit
 
 POSTGRES = 'postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35'
+CA_BUNDLE = '/etc/ssl/certs/ca-certificates.crt'
 REQUIRED = {
     '"auth"."users"', '"auth"."identities"', '"auth"."sessions"',
     '"public"."families"', '"public"."members"', '"public"."weeks"', '"public"."votes"',
@@ -96,21 +97,22 @@ def pooler_options(dsn, project):
         'PGUSER': 'postgres.' + project,
         'PGPASSWORD': password,
         'PGSSLMODE': 'verify-full',
-        'PGSSLROOTCERT': 'system',
+        'PGSSLROOTCERT': CA_BUNDLE,
         'PGCONNECT_TIMEOUT': '15',
         'PGOPTIONS': '-c statement_timeout=480000 -c idle_in_transaction_session_timeout=540000',
     }
 
 
 def pg_tool(*args, pg=None, network=True):
-    env = {'PATH': os.environ['PATH']}
+    env = {'PATH': os.environ['PATH'], 'LC_ALL': 'C'}
     options = []
     for key, value in (pg or {}).items():
         env[key] = value
         options.extend(['--env', key])
     return [
         'docker', 'run', '--rm', '--pull=never', '-i', '--network', 'host' if network else 'none',
-        '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only',
+        '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only', '--env', 'LC_ALL=C',
+        '--mount', f'type=bind,source={CA_BUNDLE},target={CA_BUNDLE},readonly',
         *options, POSTGRES, *args,
     ], env
 
@@ -120,7 +122,80 @@ def run_silent(argv, *, env=None, stdin=None, stdout=subprocess.DEVNULL, input_d
                           input=input_data, check=True, timeout=600)
 
 
-def snapshot_inventory(session):
+CONNECTION_FAILURES = (
+    ('DB11-DNS: DNS-uppslagningen av Session Pooler misslyckades.', (
+        'could not translate host name', 'temporary failure in name resolution',
+        'name or service not known', 'no address associated with hostname',
+    )),
+    ('DB11-TLS: TLS-förhandlingen eller certifikatverifieringen misslyckades.', (
+        'certificate verify failed', 'certificate verification failed', 'root certificate',
+        'server certificate', 'certificate has expired', 'self-signed certificate',
+        'unable to get local issuer certificate', 'certificate required', 'ssl error',
+        'tls error', 'tls handshake', 'ssl handshake',
+        'ssl is required', 'does not support ssl', 'ssl negotiation',
+        'no encryption', 'ssl connection has been closed', 'ssl syscall error',
+    )),
+    ('DB11-POOLER: Session Pooler känner inte igen användaren eller projektet.', (
+        'tenant or user not found', 'tenant not found', 'unknown tenant', 'invalid tenant',
+        'invalid pooler user', 'invalid username', 'unknown project', 'project not found',
+        'user not found', 'role does not exist',
+    )),
+    ('DB11-AUTH: PostgreSQL avvisade autentiseringen. Kontrollera databaslösenordet.', (
+        'password authentication failed', 'authentication failed', 'no password supplied',
+        'password is required', 'invalid password', 'authentication errors',
+        'authentication method', 'no pg_hba.conf entry', 'sasl authentication',
+    )),
+    ('DB11-TIMEOUT: Anslutningen till Session Pooler nådde tidsgränsen.', (
+        'timeout expired', 'timed out', 'connection timeout', 'connect timeout', 'query_wait_timeout', 'login timeout',
+    )),
+    ('DB11-NETWORK: Nätverksanslutningen till Session Pooler misslyckades.', (
+        'connection refused', 'network is unreachable', 'no route to host',
+        'host is unreachable', 'connection reset', 'broken pipe', 'could not send data',
+        'could not receive data', 'server closed the connection unexpectedly',
+    )),
+)
+CONNECTION_OTHER = 'DB11-OTHER: PostgreSQL-anslutningen misslyckades av en annan orsak.'
+
+
+def connection_error(diagnostic):
+    # Messages can contain connection details. Never interpolate diagnostics in a log.
+    text = diagnostic.decode('utf-8', errors='replace').lower()
+    text = re.sub(r'(could not translate host name|connection to server at) "[^"\n]*"', r'\1', text)
+    if re.search(r'role "[^"\n]*" does not exist', text):
+        return 'DB11-POOLER: Session Pooler känner inte igen användaren eller projektet.'
+    for message, markers in CONNECTION_FAILURES:
+        if any(marker in text for marker in markers):
+            return message
+    return CONNECTION_OTHER
+
+
+def verify_container(pg):
+    if not Path(CA_BUNDLE).is_file():
+        raise BackupError('DB11-TLS: GitHub-runnern saknar sitt systemförråd med CA-certifikat.')
+
+    args, env = pg_tool(
+        'sh', '-ec',
+        'test -n "$PGHOST" && test -n "$PGPORT" && test -n "$PGDATABASE" && '
+        'test -n "$PGUSER" && test -n "$PGPASSWORD" && test "$PGSSLMODE" = verify-full && '
+        f'test "$PGSSLROOTCERT" = {CA_BUNDLE} && test -n "$PGCONNECT_TIMEOUT" && test -n "$PGOPTIONS"',
+        pg=pg, network=False,
+    )
+    try:
+        run_silent(args, env=env)
+    except (OSError, subprocess.SubprocessError):
+        raise BackupError('DB11-OTHER: PostgreSQL-klienten kunde inte starta med förväntade anslutningsvariabler i Docker.') from None
+
+    args, env = pg_tool(
+        'openssl', 'x509', '-in', CA_BUNDLE, '-noout',
+        network=False,
+    )
+    try:
+        run_silent(args, env=env)
+    except (OSError, subprocess.SubprocessError):
+        raise BackupError('DB11-TLS: PostgreSQL-klienten saknar sitt systemförråd med CA-certifikat i Docker.') from None
+
+
+def snapshot_inventory(session, read_diagnostic):
     try:
         session.stdin.write('SELECT 1;\n')
         session.stdin.flush()
@@ -128,7 +203,7 @@ def snapshot_inventory(session):
     except (OSError, UnicodeError):
         connected = False
     if not connected:
-        raise BackupError('DB11: Databasanslutningen misslyckades. Kontrollera databaslösenord, projektstatus och nätverks- eller TLS-åtkomst för Session Pooler.')
+        raise BackupError(connection_error(read_diagnostic()))
     sql = r'''
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL quote_all_identifiers=on;
@@ -165,26 +240,28 @@ SELECT 'inventory-end';
 
 def dump_database(dump, pg):
     args, env = pg_tool('psql', '-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1', pg=pg)
-    with subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True) as session:
-        try:
-            snapshot, inventory = snapshot_inventory(session)
-            args, env = pg_tool(
-                'pg_dump', '-w', '--format=custom', '--quote-all-identifiers',
-                '--schema=auth', '--schema=public', '--snapshot=' + snapshot, pg=pg,
-            )
-            with dump.open('xb') as archive:
-                run_silent(args, env=env, stdout=archive)
-            return inventory
-        finally:
+    # Keep diagnostics in an anonymous RAM file so stderr cannot block the client or reach the runner log.
+    with tempfile.TemporaryFile(dir='/dev/shm') as diagnostic:
+        with subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=diagnostic, text=True) as session:
             try:
-                session.stdin.close()
-            except OSError:
-                pass
-            try:
-                session.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                session.kill()
+                snapshot, inventory = snapshot_inventory(session, lambda: os.pread(diagnostic.fileno(), 65536, 0))
+                args, env = pg_tool(
+                    'pg_dump', '-w', '--format=custom', '--quote-all-identifiers',
+                    '--schema=auth', '--schema=public', '--snapshot=' + snapshot, pg=pg,
+                )
+                with dump.open('xb') as archive:
+                    run_silent(args, env=env, stdout=archive)
+                return inventory
+            finally:
+                try:
+                    session.stdin.close()
+                except OSError:
+                    pass
+                try:
+                    session.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    session.kill()
 
 
 def verify_dump(archive, inventory):
@@ -269,6 +346,7 @@ def main():
     if not re.fullmatch(r'[A-Za-z0-9_-]{43}', key):
         raise BackupError('Använd en separat nyckel genererad från 32 slumpbyte.')
     pg = pooler_options(dsn, project)
+    verify_container(pg)
     output = Path(os.environ['RUNNER_TEMP']) / 'matvalet-encrypted' / 'production.dump.gpg'
     digest = backup(output, pg, key.encode('ascii'))
     with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as summary:
