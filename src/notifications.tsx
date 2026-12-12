@@ -3,10 +3,10 @@ import { Bell } from 'lucide-react'
 import { demo, supabase, type Snapshot } from './api'
 import { dateAt, days } from '../supabase/functions/_shared/domain.ts'
 import { defaultSchedule, nextPlanningWeek, noticeLabels, noticeMessage, notices, slots, type Notice, type Schedule, type Slot } from '../supabase/functions/_shared/schedule.ts'
-import { isPreview, storagePrefix } from './runtime'
+import { isPreview, scheduleKey } from './runtime'
 
 type Config = {schedule:Schedule;kinds:Notice[];endpoints:string[]}
-const key=storagePrefix+'-schedule'
+const key=scheduleKey
 const defaults=():Config=>({schedule:defaultSchedule,kinds:[...notices],endpoints:[]})
 export function canPlan(start:string) {
   const next=nextPlanningWeek()

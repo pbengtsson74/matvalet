@@ -59,7 +59,7 @@ export const catalog: CatalogEntry[] = [
 
 interface IngredientReview { contains?:string[]; check?:string[] }
 const reviewedIngredients: Record<string,IngredientReview> = {
-  'kycklingfilé':{},'nötfärs':{},'ris':{},'potatis':{},'krossade tomater':{},'gul lök':{},'vitlök':{},
+  'kycklingfilé':{},'fläskytterfilé':{},'nötfärs':{},'ris':{},'potatis':{},'krossade tomater':{},'gul lök':{},'vitlök':{},
   'citron':{},'broccoli':{},'paprika':{},'paprikapulver':{},'oregano':{},'rapsolja':{},'salt':{},'vatten':{},
   'vitkål':{},'morot':{},'spenat':{},'champinjoner':{},'gurka':{},'gröna ärtor':{},
   'matlagningsgrädde':{contains:['mjölk']},'riven ost':{contains:['mjölk']},
@@ -118,7 +118,7 @@ export function approvedRecipes(entries:CatalogEntry[]) {
 export function restrictionMatches(entry:CatalogEntry, exclusions:string[]) {
   const review=allergenReview(entry.recipe.ingredients)
   const names=[...entry.recipe.ingredients.map(i=>priceKey(i.name)),...review.contains,...review.verify]
-  const aliases:Record<string,string>={laktos:'mjölk',mjölkprotein:'mjölk',celiaki:'gluten'}
+  const aliases:Record<string,string>={laktos:'mjölk',mjölkprotein:'mjölk',komjölk:'mjölk',laktosintolerans:'mjölk',celiaki:'gluten',glutenintolerans:'gluten',sojaallergi:'soja'}
   return exclusions.map(value=>canonical(value)).filter(Boolean).filter(value=>names.includes(aliases[value]??priceKey(value)))
 }
 

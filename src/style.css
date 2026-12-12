@@ -579,3 +579,11 @@ body {font-size:15px}
   .week-hero .week-pill {margin-top:3px}
   .recipe-dialog .recipe-cover .food-photo {height:clamp(116px,32vw,173px)}
 }
+
+.favorite-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.favorite-heart { flex: 0 0 auto; }
+.favorite-heart[aria-pressed="true"] { color: var(--accent, #be3457); }
+@media (max-width:670px) {
+  .sidebar nav.pilot-nav { grid-template-columns: repeat(6,minmax(0,1fr)); }
+  .pilot-nav .nav-link { font-size: clamp(8px,2.4vw,11px); padding-inline: 1px; }
+}

@@ -6,14 +6,17 @@ import { foodImage } from '../food'
 import { allergenReview, approvedRecipes, catalog, ingredientLabel, pilotRecipe, restrictionMatches, reviewTransition, sources, validateEntry, type CatalogEntry, type ReviewState } from './catalog'
 import '../style.css'
 import './pilot.css'
+import { planningEntries } from './planner'
 
 const quantity=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:2})
 const money=new Intl.NumberFormat('sv-SE',{style:'currency',currency:'SEK',maximumFractionDigits:0})
 const reviewLabels:Record<ReviewState,string>={approved:'Godkänd',pending:'Utkast',rejected:'Avvisad',withdrawn:'Avpublicerad'}
-const latest=approvedRecipes(catalog)
+const expanded=new URLSearchParams(location.search).get('expanded')==='1'
+const initialEntries=expanded?planningEntries:catalog
+const latest=approvedRecipes(initialEntries)
 
 function Pilot(){
-  const [entries,setEntries]=useState(catalog)
+  const [entries,setEntries]=useState(initialEntries)
   const [id,setId]=useState(latest[0].id)
   const revisions=entries.filter(entry=>entry.id===id).sort((a,b)=>b.version-a.version)
   const [version,setVersion]=useState<number>()
@@ -44,7 +47,7 @@ function Pilot(){
     <header className="catalog-header">
       <a href="./">Till Matvalets förhandsvisning</a>
       <h1>Receptkatalog</h1>
-      <p>MAT-020 · {available.length} godkända recept. Piloten används för granskning inför veckoplaneringen.</p>
+      <p>{expanded?'MAT-021–024':'MAT-020'} · {available.length} godkända recept. Piloten används för granskning inför veckoplaneringen.</p>
     </header>
     <div className="catalog-grid">
       <aside className="panel catalog-nav" aria-label="Pilotens recept">

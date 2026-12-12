@@ -54,3 +54,7 @@ Behåll fem sekunder i Mina val, Handla och aktiva veckovyer där den andra hush
 3. Fortsätt med egna dokumenterade recept och verifierade wiki-poster med spårbar licens. Dubbletter och obekräftade allergenuppgifter ingår inte i måltalet. Spela upp planeringsscenarier med svenska hushållsfilter och redovisa hur många distinkta grupper som faktiskt återstår. Första produktionstestet kräver separat godkännande av urval, datalagring och säkerhet.
 
 MAT-021–024, produktionsmigrering och ny veckoplanering väntar på manuellt godkännande.
+
+## Manuellt slutgodkännande
+
+Projektägaren godkände samtliga sex punkter utan anmärkning för commit `74db14182a1bd12c3079055b8af0e8f6367e0a3a`. Godkännandet omfattar pilotens funktionalitet och katalogstruktur. Nästa etapp och den återstående slutliga kataloggranskningen beskrivs i [MAT-021–024](MAT-021-024.md).
