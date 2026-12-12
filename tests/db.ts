@@ -12,7 +12,7 @@ export async function makeDb(through?:string) {
     create role service_role;
     create schema auth;
     create schema extensions;
-    create table auth.users(id uuid primary key default gen_random_uuid(),email text unique);
+    create table auth.users(id uuid primary key default gen_random_uuid(),email text unique,email_confirmed_at timestamptz default now());
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
     $$;
@@ -40,7 +40,7 @@ export async function newUser(db:Db,email:string) {
   return (await db.query<{id:string}>('insert into auth.users(email) values($1) returning id',[email])).rows[0].id
 }
 export const rpc = (db:Db,user:string|null,action:string,data:unknown={}) =>
-  query<{token?:string}>(db,user?'authenticated':'anon',user,'select public.mat_command($1,$2) value',[action,data])
+  query<{token?:string;inviteId?:string}>(db,user?'authenticated':'anon',user,'select public.mat_command($1,$2) value',[action,data])
 export const read = <T>(db:Db,user:string|null,start?:string) =>
   query<T>(db,user?'authenticated':'anon',user,'select public.mat_snapshot($1) value',[start??null])
 export interface Claim {lease:string;start:string;settings:Settings;prefs:Preferences[];history:string[];useAI:boolean}

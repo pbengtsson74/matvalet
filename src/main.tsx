@@ -9,6 +9,7 @@ import { listsokList, storeList } from './store-export'
 import { Notifications, disconnectPush, dispatchReady, canPlan } from './notifications'
 import { dishGroupOf, planningCatalog, RecipeSelectionError, type SelectionShortage } from './catalog/planner'
 import { allergenReview, sources } from './catalog/catalog'
+import { acceptPreviewInvite, dropPreviewViewer, previewHome, previewInvitationKind } from './households-preview'
 import { isPreview, storagePrefix } from './runtime'
 import './style.css'
 
@@ -23,6 +24,9 @@ const parseInput = (text:string) => text.split(/[,\n]+/).map(x=>x.trim()).filter
 const lower = (s:string) => s.charAt(0).toLowerCase()+s.slice(1)
 const themeModes = ['system','light','dark'] as const
 type Theme = typeof themeModes[number]
+const legacyOnboarding=import.meta.env.DEV&&import.meta.env.VITE_OPEN_SIGNUP==='true'
+const invitationCode=(value:string)=>value.trim().match(/(?:^|[#&]invite=)([a-f0-9]{48})(?:&|$)/i)?.[1]?.toLowerCase()
+const invitationKind=(value:string)=>value.match(/(?:^|[#&])kind=(household|member)(?:&|$)/)?.[1]
 const inviteKey = storagePrefix + '-invite'
 const themeKey = storagePrefix + '-theme'
 
@@ -58,8 +62,8 @@ function ShortageMessage({shortage,hasPrevious,hasMenu}: {shortage:SelectionShor
   </>
 }
 function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
-  const invitation = new URLSearchParams(location.hash.slice(1)).get('invite') ?? sessionStorage.getItem(inviteKey) ?? ''
-  const [mode,setMode]=useState(invitation?'join':'create')
+  const invitation = invitationCode(location.hash)?location.hash:sessionStorage.getItem(inviteKey)??''
+  const [mode,setMode]=useState(legacyOnboarding?(invitation?'join':'create'):(invitationKind(invitation)==='household'?'create':'join'))
   const [email,setEmail]=useState('')
   const [name,setName]=useState('')
   const [family,setFamily]=useState('')
@@ -79,8 +83,9 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
         if(result.error) throw new Error(register?'Kontot kunde inte skapas. Kontrollera e-post och lösenord.':'Inloggningen misslyckades. Kontrollera e-post och lösenord.')
         if(!result.data.session) setMessage('Öppna bekräftelselänken i din e-post och logga sedan in här.')
       } else {
-        const code = token.trim().match(/(?:^|[#&]invite=)([a-f0-9]{48})$/i)?.[1]?.toLowerCase()
-        await command(mode,{name,family,token:code})
+        const code=invitationCode(token)
+        if((!legacyOnboarding||mode==='join')&&!code) throw new Error('Ange en giltig inbjudningskod eller länk.')
+        await command(legacyOnboarding?mode:'acceptHouseholdInvite',{name,family,token:code})
         sessionStorage.removeItem(inviteKey)
         history.replaceState(null,'',location.pathname+location.search)
         await reload()
@@ -91,17 +96,18 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
   return <div className="auth-page"><div className="auth-identity"><BrandMark/><span>Matvalet</span><p>Planera, laga och handla tillsammans</p></div><main className="auth-card">
     <span className="eyebrow"><Utensils size={15}/> Matvalet</span>
     <h1>{signedIn?'Hitta din familj':register?'Skapa konto':'Välkommen till bords'}</h1>
-    <p>{signedIn?'Skapa en familjegrupp eller använd din inbjudan.':'Logga in för att planera veckans middagar tillsammans.'}</p>
-    {signedIn && <div className="segmented"><button type="button" className={mode==='create'?'active':''} onClick={()=>setMode('create')}>Skapa familj</button><button type="button" className={mode==='join'?'active':''} onClick={()=>setMode('join')}>Gå med</button></div>}
+    <p>{signedIn?(legacyOnboarding?'Skapa en familjegrupp eller använd din inbjudan.':'Använd den personliga inbjudan du har fått.'):'Logga in för att planera veckans middagar tillsammans.'}</p>
+    {signedIn && <div className="segmented"><button type="button" className={mode==='create'?'active':''} onClick={()=>setMode('create')}>{legacyOnboarding?'Skapa familj':'Starta eget hushåll'}</button><button type="button" className={mode==='join'?'active':''} onClick={()=>setMode('join')}>Gå med</button></div>}
     <form onSubmit={submit}>
       {!signedIn ? <><label>E-post<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>
         <label>Lösenord<input required minLength={8} type="password" autoComplete={register?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)}/></label></>
         : <><label>Visningsnamn<input required maxLength={40} value={name} onChange={e=>setName(e.target.value)}/></label>
-        {mode==='create'?<label>Familjenamn<input required maxLength={50} value={family} onChange={e=>setFamily(e.target.value)}/></label>:<label>Inbjudningskod eller länk<input required value={token} onChange={e=>setToken(e.target.value)}/></label>}</>}
+        {mode==='create'&&<label>{legacyOnboarding?'Familjenamn':'Hushållsnamn'}<input required maxLength={50} value={family} onChange={e=>setFamily(e.target.value)}/></label>}
+        {(!legacyOnboarding||mode==='join')&&<label>Inbjudningskod eller länk<input required value={token} onChange={e=>{setToken(e.target.value);if(!legacyOnboarding&&invitationKind(e.target.value))setMode(invitationKind(e.target.value)==='household'?'create':'join')}}/></label>}</>}
       {message && <p role="status">{message}</p>}
       <button className="primary" disabled={busy}>{signedIn?'Fortsätt':register?'Skapa konto':'Logga in'} <ArrowRight size={17}/></button>
     </form>
-    {!signedIn && import.meta.env.VITE_OPEN_SIGNUP==='true' && <button className="text-button" onClick={()=>{setRegister(!register);setMessage('')}}>{register?'Tillbaka till inloggning':'Ny här? Skapa ett konto'}</button>}
+    {!signedIn && legacyOnboarding && <button className="text-button" onClick={()=>{setRegister(!register);setMessage('')}}>{register?'Tillbaka till inloggning':'Ny här? Skapa ett konto'}</button>}
     {signedIn && <button className="text-button" onClick={()=>void disconnectPush().finally(()=>supabase?.auth.signOut())}>Logga ut</button>}
   </main></div>
 }
@@ -279,7 +285,7 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onChange,onWeek,hom
     </Empty>
     : done && (home||!editing) ? <Empty icon={<UsersRound/>} title="Dina val är sparade" description="Du kan ändra dina val tills båda har bekräftat. Öppna Mina val för att ändra en dag.">
       <div className="member-status">{state.members.map(m=><span key={m.id}>{m.done?<CircleCheck size={16}/>:<Clock3 size={16}/>} {m.name} · {m.done?'Klar':'Väntar'}</span>)}</div>
-      {demo && <button className="primary" disabled={busy} onClick={async()=>{if(await run('demoGuest')) onMenu()}}>Prova familjemedlemmens röst <ArrowRight size={17}/></button>}
+      {demo && state.admin && (!isPreview||state.members.length===2) && <button className="primary" disabled={busy} onClick={async()=>{if(await run('demoGuest')) onMenu()}}>Prova familjemedlemmens röst <ArrowRight size={17}/></button>}
     </Empty> : <>
       {done&&<p className="pause-note">Ett nytt val tar bort din tidigare bekräftelse. Du behöver bekräfta på nytt.</p>}
       <div className="step-grid" aria-label="Veckodagar">
@@ -579,6 +585,83 @@ function PlanningPause({state,busy,run,notice,onWeek}: {state:Snapshot;busy:bool
   </section>
 }
 
+function PreviewInvite({token}: {token:string}) {
+  const [message,setMessage]=useState('')
+  const [busy,setBusy]=useState(false)
+  const kind=previewInvitationKind(token)
+  return <main className="auth-page"><section className="auth-card">
+    <Brand/><h1>{kind==='household'?'Starta ett testhushåll':'Gå med i ett testhushåll'}</h1>
+    <p>Använd en påhittad e-postadress. Inbjudningar i förhandsvisningen fungerar i samma webbläsarprofil.</p>
+    {kind?<form onSubmit={async event=>{
+      event.preventDefault()
+      const fields=new FormData(event.currentTarget)
+      setBusy(true);setMessage('')
+      try {
+        const household=await acceptPreviewInvite(token,String(fields.get('email')),String(fields.get('name')),String(fields.get('family')??''))
+        location.replace('./?household='+household)
+      } catch(error) {setMessage(error instanceof Error?error.message:'Det gick inte att använda inbjudan.');setBusy(false)}
+    }}>
+      <label>Testadress<input name="email" type="email" required/></label>
+      <label>Visningsnamn<input name="name" required maxLength={40}/></label>
+      {kind==='household'&&<label>Hushållsnamn<input name="family" required maxLength={50}/></label>}
+      <button className="primary" disabled={busy}>Använd inbjudan</button>
+    </form>:<p role="status">Inbjudan är ogiltig eller har gått ut.</p>}
+    {message&&<p role="alert">{message}</p>}
+    <a className="text-button" href="./">Till förhandsvisningen</a>
+  </section></main>
+}
+
+function HouseholdSettings({state,busy,run,notice}: {state:Snapshot;busy:boolean;run:Run;notice:(msg:string)=>void}) {
+  const [email,setEmail]=useState('')
+  const [kind,setKind]=useState<'member'|'household'>(state.members.length>=2?'household':'member')
+  const [invite,setInvite]=useState<{id:string;link:string}>()
+  const [removing,setRemoving]=useState<Snapshot['members'][number]>()
+  const full=state.members.length>=2
+  const selectedKind=full?'household':kind
+  const liveInvite=state.pendingInvites?.some(pending=>pending.id===invite?.id)?invite:undefined
+  return <section className="settings-card panel household-settings" aria-label="Hushåll"><h2><UsersRound size={23}/> Hushåll</h2><p>{state.family}</p>
+    <h3>Aktiva medlemmar</h3>
+    <ul className="people">{state.members.map(member=><li key={member.id}>
+      <span className="avatar">{member.name.slice(0,1).toUpperCase()}</span>
+      <span>{member.name}{member.id===state.me?' (du)':''}</span>
+      {state.admin&&member.id!==state.me&&<button type="button" className="text-button" disabled={busy} onClick={()=>setRemoving(member)}>Ta bort</button>}
+    </li>)}</ul>
+    {state.admin&&<>
+      <h3>Bjud in</h3>
+      {isPreview&&<p>Använd påhittade e-postadresser i förhandsvisningen.</p>}
+      <form onSubmit={async event=>{
+        event.preventDefault()
+        const result=await run('householdInvite',{email,kind:selectedKind})
+        if(!result||!result.token||!result.inviteId) return
+        const url=new URL('./',location.href)
+        url.hash=new URLSearchParams({invite:result.token,kind:selectedKind}).toString()
+        setInvite({id:result.inviteId,link:url.href})
+        setEmail('')
+      }}>
+        <label>Typ av inbjudan<select value={selectedKind} onChange={event=>setKind(event.target.value==='member'?'member':'household')}>
+          <option value="member" disabled={full}>Till det här hushållet</option><option value="household">Till ett eget hushåll</option>
+        </select></label>
+        {full&&<p>Hushållet har två medlemmar. Du kan bjuda in någon att starta ett eget hushåll.</p>}
+        <label>Mottagarens e-post<input type="email" required value={email} maxLength={254} onChange={event=>setEmail(event.target.value)}/></label>
+        <button className="primary" disabled={busy}><Plus size={18}/> Skapa personlig inbjudan</button>
+      </form>
+      {liveInvite&&<div className="invite"><label>Engångslänk · Giltig i 72 timmar<input readOnly value={liveInvite.link} onFocus={event=>event.target.select()}/></label><div className="settings-actions">
+        <button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(liveInvite.link);notice('Inbjudningslänken kopierades.')}catch{notice('Markera och kopiera länken i fältet.')}}}><Copy size={17}/> Kopiera</button>
+        {typeof navigator.share==='function'&&<button className="secondary" onClick={()=>void navigator.share({title:'Inbjudan till Matvalet',url:liveInvite.link}).catch(error=>{if(error?.name!=='AbortError')notice('Dela länken med hjälp av Kopiera.')})}>Dela</button>}
+      </div></div>}
+      <h3>Väntande inbjudningar</h3>
+      {state.pendingInvites?.length?<ul className="people">{state.pendingInvites.map(pending=><li key={pending.id}>
+        <span><strong>{pending.email}</strong><br/><small>{pending.kind==='member'?'Medlem':'Eget hushåll'} · Giltig till {dateFmt.format(new Date(pending.expires))}</small></span>
+        <button className="text-button" disabled={busy} onClick={()=>void run('revokeHouseholdInvite',{inviteId:pending.id})}>Återkalla</button>
+      </li>)}</ul>:<p>Inga väntande inbjudningar.</p>}
+    </>}
+    {removing&&<Modal title="Ta bort medlemskap" close={()=>setRemoving(undefined)}>
+      <h2>Ta bort {removing.name}?</h2><p>Personen förlorar åtkomst till hushållet och rösterna i pågående planering tas bort. Fastställd historik bevaras.</p>
+      <div className="settings-actions"><button className="secondary" onClick={()=>setRemoving(undefined)}>Avbryt</button><button className="primary" disabled={busy} onClick={async()=>{if(await run('removeHouseholdMember',{memberId:removing.id,confirmed:true}))setRemoving(undefined)}}>Ta bort medlemskap</button></div>
+    </Modal>}
+  </section>
+}
+
 function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,onWeek}: {state:Snapshot;busy:boolean;run:Run;theme:Theme;setTheme:(t:Theme)=>void;onGenerate:()=>void;onMenu:()=>void;notice:(msg:string)=>void;onWeek:(start:string)=>void}) {
   const [config,setConfig]=useState(state.settings)
   const [excluded,setExcluded]=useState(state.settings.exclude.join(', '))
@@ -593,7 +676,7 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
   const numeric = (key:'dinner'|'boxes'|'minutes'|'avoidWeeks',label:string,min:number,max:number)=><label>{label}<input type="number" required min={min} max={max} value={config[key]} onChange={e=>patch(key,+e.target.value)}/></label>
   return <>
     <PageTitle label="Familj och matvanor" title="Inställningar" description="Anpassa hur ni planerar veckans middagar."/>
-    <section className="settings-card panel"><h2><UsersRound size={23}/> Familj</h2><p>{state.family}</p>
+    {legacyOnboarding?<section className="settings-card panel"><h2><UsersRound size={23}/> Familj</h2><p>{state.family}</p>
       <ul className="people">{state.members.map(member=><li key={member.id}><span className="avatar">{member.name.slice(0,1).toUpperCase()}</span>{member.name}{member.id===state.me?' (du)':''}</li>)}</ul>
       {state.admin&&!demo&&<><button className="secondary" disabled={busy} onClick={async()=>{
         try {
@@ -602,7 +685,7 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
           setInvite(link.href)
         }catch(error){notice(error instanceof Error?error.message:'Det gick inte att skapa en länk.')}
       }}><Plus size={18}/> Skapa inbjudan</button>{invite&&<div className="invite"><label>Engångslänk · Giltig i 72 timmar<input readOnly value={invite} onFocus={e=>e.target.select()}/></label><button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(invite);notice('Inbjudningslänken kopierades.')}catch{notice('Markera och kopiera länken i fältet.')}}}><Copy size={17}/> Kopiera</button></div>}</>}
-    </section>
+    </section>:<HouseholdSettings state={state} busy={busy} run={run} notice={notice}/>}
     <section className="settings-card panel"><h2><Leaf size={23}/> Mina matpreferenser</h2>
       <form onSubmit={async e=>{e.preventDefault();if(await run('preferences',{name,preferences:{avoid:parseInput(avoid),allergies:parseInput(allergies),favorites:parseInput(favorites)}}))notice('Dina preferenser sparades.')}}>
         {state.favoriteMember!=='guest'&&<label>Visningsnamn<input required maxLength={40} value={name} onChange={e=>setName(e.target.value)}/></label>}
@@ -644,10 +727,10 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
     {demo&&!isPreview&&<section className="settings-card panel"><h2>Simulerat prisunderlag</h2><p>Prova uppdatering, äldre priser, reservvärden och API-avbrott med testdata.</p><div className="settings-actions">
       {[['fresh','Uppdaterade testpriser'],['stale','Äldre testpriser'],['reserve','Reservvärden'],['error','Simulera API-avbrott']].map(([scenario,label])=><button key={scenario} className="secondary" disabled={busy} onClick={async()=>{if(await run('demoPrices',{scenario}))notice(scenario==='error'?'API-avbrott. Senast sparade underlag används.':'Testpriser uppdaterade.')}}>{label}</button>)}
     </div></section>}
-    {isPreview&&<section className="settings-card panel"><h2>Testdata</h2><label>Testperson för favoriter och matpreferenser<select value={state.favoriteMember} disabled={busy} onChange={e=>void run('favoriteMember',{member:e.target.value})}><option value="you">Du</option><option value="guest">Familjemedlem</option></select></label>
+    {isPreview&&state.admin&&<section className="settings-card panel"><h2>Testdata</h2><label>Testperson för favoriter och matpreferenser<select value={state.favoriteMember} disabled={busy} onChange={e=>void run('favoriteMember',{member:e.target.value})}><option value="you">Du</option><option value="guest" disabled={!previewHome()?.guest}>Familjemedlem</option></select></label>
       <p>Testpersonens byte påverkar favoriter och matpreferenser. Familjemedlemmens röst simuleras separat.</p>
       <a className="text-button" href="./catalog.html?expanded=1">Granska planeringskatalogen</a>
-      <a className="text-button" href={new URLSearchParams(location.search).get('household')==='2'?'./#settings':'./?household=2#settings'}>Byt testhushåll</a>
+      <a className="text-button" onClick={dropPreviewViewer} href={new URLSearchParams(location.search).get('household')==='2'?'./#settings':'./?household=2#settings'}>Byt testhushåll</a>
       {!!state.unmatchedHistory?.length&&<p>Historik utan säker rättgrupp: {state.unmatchedHistory.join(', ')}.</p>}
       <p>Börja om med en ny syntetisk omröstning. Sparade testveckor och uppehåll rensas i den här webbläsaren.</p><button className="secondary" disabled={busy} onClick={()=>void run('reset').then(result=>{if(result)notice('Förhandsvisningen återställdes.')})}>Återställ förhandsvisningen</button></section>}
     {!demo&&<button className="text-button quiet" disabled={busy} onClick={()=>void disconnectPush().finally(()=>supabase?.auth.signOut())}>Logga ut</button>}
@@ -685,6 +768,7 @@ function App() {
       const currentState=await snapshot(week)
       if(current!==seq.current||week!==targetRef.current) return
       setState(currentState);setLoadedTarget(week)
+      if(!currentState){setRecipe(undefined);setRevision(undefined);setShortage(undefined);setError('')}
     } catch (problem) {
       if(current===seq.current)setError(problem instanceof Error?problem.message:'Det gick inte att hämta veckan.')
     } finally {if(current===seq.current)setLoading(false)}
@@ -721,15 +805,17 @@ function App() {
   useEffect(()=>{
     targetRef.current=target
     if(!authenticated) return
-    void refresh(target)
-    const poll=window.setInterval(()=>{if(document.visibilityState==='visible')void refresh()},5000)
+    const interval=view==='settings'||view==='history'&&!archive?30000:5000
+    const poll=window.setInterval(()=>{if(document.visibilityState==='visible')void refresh()},interval)
+    if(document.visibilityState==='visible') void refresh(target)
     const update=()=>{if(document.visibilityState==='visible')void refresh()}
+    document.addEventListener('visibilitychange',update)
     window.addEventListener('focus',update)
     window.addEventListener('storage',update)
     window.addEventListener('online',update)
-    return ()=>{window.clearInterval(poll);window.removeEventListener('focus',update);window.removeEventListener('storage',update);window.removeEventListener('online',update)}
+    return ()=>{window.clearInterval(poll);document.removeEventListener('visibilitychange',update);window.removeEventListener('focus',update);window.removeEventListener('storage',update);window.removeEventListener('online',update)}
   // Refresh uses the current history selection.
-  },[authenticated,target])
+  },[authenticated,target,view,archive])
   useEffect(()=>{
     if(!notice) return
     const id=window.setTimeout(()=>setNotice(''),4500)
@@ -821,8 +907,11 @@ function App() {
     catch(problem){setError(problem instanceof Error?problem.message:'Den tidigare planeringen kunde inte hämtas.')}
   }
   const openRecipe:OpenRecipe=(p,portions)=>setRecipe({p,portions:portions??p.recipe.portions})
+  const previewInvite=isPreview?invitationCode(location.hash):undefined
+  if(previewInvite) return <PreviewInvite token={previewInvite}/>
   if (!state && loading) return <div className="startup"><Brand/><LoaderCircle className="spin" aria-label="Laddar Matvalet"/></div>
   if (!state && error) return <div className="startup"><Brand/><p role="alert">{error}</p><button className="primary" onClick={()=>void refresh()}>Försök igen</button></div>
+  if(!state&&isPreview) return <main className="startup"><Brand/><p>Du har inget aktivt medlemskap i det här testhushållet.</p><a className="secondary" href="./" onClick={dropPreviewViewer}>Till förhandsvisningen</a></main>
   if (!state) return demo?<div className="startup"><Brand/><LoaderCircle className="spin" aria-label="Laddar Matvalet"/></div>:<Auth signedIn={authenticated} reload={refresh}/>
   const currentNav=view==='menu'?'home':view
   return <div className="shell">

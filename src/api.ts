@@ -1,5 +1,6 @@
+import { previewHome, previewIsAdmin, previewViewerActive, previewPendingInvites, previewHouseholdCommand, type PendingInvite } from './households-preview'
 import { createClient } from '@supabase/supabase-js'
-import { isPreview, scheduleKey, secondTestHousehold, storagePrefix } from './runtime'
+import { isPreview, scheduleKey, householdSuffix, storagePrefix } from './runtime'
 import { dateAt, decide, defaults, emptyPreferences, groceries, mondayOf, weekAt, type Ingredient, type Item, type Meal, type Preferences, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceRecipe, type PriceBook } from '../supabase/functions/_shared/pricing.ts'
 import { dishGroupOf, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError, type SelectionShortage } from './catalog/planner'
@@ -9,6 +10,7 @@ import { fallback, fits, reserve } from '../supabase/functions/_shared/recipes.t
 
 export interface Snapshot {
   shortage?:SelectionShortage
+  pendingInvites?:PendingInvite[]
   favorites?:Proposal[]; favoriteMember?:string; unmatchedHistory?:string[]
   canPlan?:boolean; archived?:boolean; replanning?:boolean; archivedPlans?:{id:string;savedAt:string}[]
   me: string; meName: string; admin: boolean; family: string
@@ -23,9 +25,10 @@ const url = isPreview ? undefined : import.meta.env.VITE_SUPABASE_URL
 const token = isPreview ? undefined : import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
 export const supabase = url && token ? createClient(url,token,{auth:{persistSession:true,autoRefreshToken:true}}) : null
 export const demo = !supabase
-const dataKey = storagePrefix + '-example-v1' + (secondTestHousehold?'-2':'')
+const dataKey = storagePrefix + '-example-v1' + householdSuffix
 const favoriteMemberKey=dataKey+'-favorite-member'
-const testPerson=()=>isPreview&&sessionStorage.getItem(favoriteMemberKey)==='guest'?'guest':'you'
+const votingMember=()=>isPreview&&!previewIsAdmin()?'guest':'you'
+const testPerson=()=>isPreview&&(votingMember()==='guest'||(previewHome()?.guest&&sessionStorage.getItem(favoriteMemberKey)==='guest'))?'guest':'you'
 const withExampleLock = <T>(run:()=>T) => isPreview && navigator.locks
   ? navigator.locks.request(dataKey,run)
   : Promise.resolve().then(run)
@@ -33,6 +36,7 @@ interface ExampleWeek {
   shortage?:SelectionShortage
   archivedPlans?:{id:string;savedAt:string;state:ExampleWeek}[]
   previousFinalized?:string[]
+  finalizedGuest?:string
   temporaryExclusions?:string[]; settings: Settings; ballots: Record<string,Record<number,string>>; done: string[]
   status: Snapshot['status']; proposals: Proposal[]; meals: Snapshot['meals']; items: Item[]; error: string | null
 }
@@ -40,7 +44,7 @@ interface Example {
   settings: Settings; preferences: Preferences; weeks: Record<string,ExampleWeek>; next: number
   ratings: Record<string,string>; name: string; pauses: string[]; prices?: PriceBook; favorites?:Record<string,string[]>; guestPreferences?:Preferences
 }
-export interface CommandResult {token?:string; changed?:number; firstChanged?:string|null; lockedWeeks?:string[]}
+export interface CommandResult {token?:string; inviteId?:string; changed?:number; firstChanged?:string|null; lockedWeeks?:string[]}
 
 const dayKey = (start:string,offset:number) => dateAt(start,offset).toISOString().slice(0,10)
 const emptyExample = ():Example => ({settings:defaults,preferences:emptyPreferences,weeks:{},next:0,ratings:{},name:'Du',pauses:[]})
@@ -49,6 +53,7 @@ function readExample(): Example {
   if(!saved) {
     const state=emptyExample()
     if(isPreview) {
+      state.name=previewHome()?.admin??state.name
       const previous=dayKey(weekAt(),-7)
       state.weeks[previous]=getExampleWeek(state,previous)
     }
@@ -128,9 +133,20 @@ function finalizeExample(state: Example,week:ExampleWeek,start:string) {
   const active=exampleDays(state,week,start).activeDays
   const result=decide(week.proposals.filter(p=>active.includes(p.day)),week.ballots,['you','guest'],state.next)
   state.next=result.next
-  week.meals=result.meals.map(meal=>({...meal,original:meal.proposal}))
+  week.finalizedGuest=isPreview?(previewHome()?.guest?.id??'guest'):'guest'
+  week.meals=result.meals.map(meal=>({...meal,decider:meal.decider==='guest'?week.finalizedGuest:meal.decider,original:meal.proposal}))
   week.items=groceries(week.meals,week.proposals,week.items)
   week.status='ready'
+}
+
+function exampleVotes(week:ExampleWeek,guestId:string) {
+  const historicalGuest=week.finalizedGuest??'guest'
+  const member=votingMember()
+  return {
+    votes:member==='guest'&&week.status==='ready'&&guestId!==historicalGuest?{}:week.ballots[member]??{},
+    results:week.done.length===2?Object.entries(week.ballots).flatMap(([user,votes])=>
+      Object.entries(votes).map(([day,proposal])=>({user:user==='guest'?historicalGuest:user,day:+day,proposal}))):[],
+  }
 }
 
 function refreshUnvotedExampleWeek(state:Example,week:ExampleWeek,start:string) {
@@ -200,6 +216,8 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
     const saved=JSON.stringify(state)
     if(localStorage.getItem(dataKey)!==saved) localStorage.setItem(dataKey,saved)
   }
+  const home=isPreview?previewHome():undefined
+  const member=votingMember()
   const favoriteMember=testPerson()
   const favorites=(state.favorites?.[favoriteMember]??[]).flatMap(group=>{
     const entry=planningCatalog.find(entry=>entry.dishGroup===group)
@@ -214,15 +232,14 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
     error:week.shortage||/^Det behövs \d+ olika rättgrupper, men bara/.test(week.error??'')?null:week.error,
     shortage:week.shortage,meals:week.meals,items:week.items,
     archivedPlans:week.archivedPlans?.map(({id,savedAt})=>({id,savedAt})),settings:state.settings,ratings:state.ratings,preferences:favoriteMember==='guest'?(state.guestPreferences??emptyPreferences):state.preferences,
-    pauseDates:state.pauses,start,currentStart,weekId:'example-'+start,family:isPreview?(secondTestHousehold?'Testhushåll 2':'Bengtssons'):'Min familj',
-    me:'you',meName:state.name,admin:true,source:isPreview?'catalog':'reserve',attempts:0,
+    pauseDates:state.pauses,start,currentStart,weekId:'example-'+start,family:home?.name??'Min familj',
+    me:member==='guest'?(home?.guest?.id??'guest'):'you',meName:member==='guest'?(home?.guest?.name??'Familjemedlem'):state.name,admin:member==='you',pendingInvites:isPreview&&member==='you'?previewPendingInvites():undefined,source:isPreview?'catalog':'reserve',attempts:0,
     ...(isPreview?{favorites,favoriteMember,unmatchedHistory:exampleHistory(state,start,true).unmatched}:{}),
     status:!plan.activeDays.length?'paused':week.status!=='ready'&&
       (isPreview?plan.activeDays.some(day=>!week.proposals.some(p=>p.day===day)):!!week.error)?'waiting':week.status,
-    members:[{id:'you',name:state.name,done:week.done.includes('you')},{id:'guest',name:'Familjemedlem',done:week.done.includes('guest')}],
+    members:[{id:'you',name:state.name,done:week.done.includes('you')},...(!isPreview||home?.guest?[{id:home?.guest?.id??'guest',name:home?.guest?.name??'Familjemedlem',done:week.done.includes('guest')}]:[])],
     proposals:week.proposals.map(p=>!isPreview&&p.recipe.pricing?p:{...p,recipe:priceRecipe(p.recipe,isPreview?undefined:state.prices)}).filter(p=>plan.activeDays.includes(p.day)),
-    votes:week.ballots.you??{},
-    results:week.done.length===2?Object.entries(week.ballots).flatMap(([user,v])=>Object.entries(v).map(([d,proposal])=>({user,day:+d,proposal}))):[],
+    ...exampleVotes(week,home?.guest?.id??'guest'),
     history:[...history.entries()].map(([start,status])=>({start,status})).filter(entry=>entry.start!==start||!!week.archivedPlans?.length).sort((a,b)=>b.start.localeCompare(a.start)),
   }
 }
@@ -258,7 +275,7 @@ function changeExamplePause(state:Example,data:Record<string,unknown>): CommandR
 }
 
 export async function snapshot(start?: string): Promise<Snapshot|null> {
-  if (!supabase) return withExampleLock(()=>makeExampleSnapshot(start))
+  if (!supabase) return withExampleLock(()=>!isPreview||previewViewerActive()?makeExampleSnapshot(start):null)
   const {data,error} = await supabase.rpc('mat_snapshot',{requested:start??null})
   if (error) throw new Error(error.message)
   const result=data as Snapshot|null
@@ -271,7 +288,25 @@ export async function command(action: string, data: Record<string,unknown> = {})
     if (error) throw new Error(error.code==='P0001'?error.message:'Ändringen kunde inte sparas. Försök igen.')
     return result
   }
-  return withExampleLock(()=>exampleCommand(action,data))
+  return withExampleLock(async()=>{
+    if(isPreview&&!previewViewerActive()) throw new Error('Ditt medlemskap är inte längre aktivt.')
+    if(isPreview&&['householdInvite','revokeHouseholdInvite','removeHouseholdMember'].includes(action)) {
+      const result=await previewHouseholdCommand(action,data)
+      if(action==='removeHouseholdMember'){
+        const state=readExample()
+        delete state.guestPreferences
+        delete state.favorites?.guest
+        for(const week of Object.values(state.weeks)) if(week.status!=='ready'){
+          delete week.ballots.guest
+          week.done=week.done.filter(member=>member!=='guest')
+        }
+        writeExample(state)
+      }
+      return result
+    }
+    if(isPreview&&!previewIsAdmin()&&['reset','favoriteMember','settings','close','demoGuest'].includes(action)) throw new Error('Bara hushållets administratör kan göra det.')
+    return exampleCommand(action,data)
+  })
 }
 
 function exampleCommand(action:string,data:Record<string,unknown>):CommandResult {
@@ -283,6 +318,7 @@ function exampleCommand(action:string,data:Record<string,unknown>):CommandResult
     return {}
   }
   const state=readExample()
+  const member=votingMember()
   if(isPreview&&action==='favoriteMember') {
     sessionStorage.setItem(favoriteMemberKey,data.member==='guest'?'guest':'you')
     return {}
@@ -313,8 +349,8 @@ function exampleCommand(action:string,data:Record<string,unknown>):CommandResult
     case 'vote': {
       const day=Number(data.day)
       if(week.status!=='open'||!active.includes(day)||!week.proposals.some(p=>p.day===day&&p.id===data.proposal)) throw new Error('Dagen är inte öppen för röstning.')
-      if(week.ballots.you?.[day]!==data.proposal) week.done=week.done.filter(member=>member!=='you')
-      week.ballots.you={...week.ballots.you,[day]:String(data.proposal)}
+      if(week.ballots[member]?.[day]!==data.proposal) week.done=week.done.filter(done=>done!==member)
+      week.ballots[member]={...week.ballots[member],[day]:String(data.proposal)}
       break
     }
     case 'demoPrices': {
@@ -326,8 +362,8 @@ function exampleCommand(action:string,data:Record<string,unknown>):CommandResult
       break
     }
     case 'confirm':
-      if(week.status!=='open'||!active.length||active.some(day=>!week.ballots.you?.[day])) throw new Error('Välj en rätt för varje aktiv dag.')
-      week.done=['you']; break
+      if(week.status!=='open'||!active.length||active.some(day=>!week.ballots[member]?.[day])) throw new Error('Välj en rätt för varje aktiv dag.')
+      week.done=[...new Set([...week.done,member])]; if(week.done.length===2) finalizeExample(state,week,start); break
     case 'demoGuest':
       if(week.status!=='open'||!week.done.includes('you')) throw new Error('Bekräfta dina val först.')
       week.ballots.guest=Object.fromEntries(week.proposals.filter(p=>p.slot===1&&active.includes(p.day)).map(p=>[p.day,p.id]))
@@ -377,13 +413,13 @@ export async function archivedPlan(start:string,revision:string):Promise<Snapsho
   return withExampleLock(()=>readExampleArchive(start,revision))
 }
 function readExampleArchive(start:string,revision:string):Snapshot {
+  if(isPreview&&!previewViewerActive()) throw new Error('Ditt medlemskap är inte längre aktivt.')
   const saved=readExample().weeks[start]?.archivedPlans?.find(plan=>plan.id===revision)?.state
   if(!saved) throw new Error('Den tidigare planeringen kunde inte hämtas.')
   const base=makeExampleSnapshot(start)
   return {...base,archived:true,status:'ready',items:saved.items,meals:saved.meals,proposals:isPreview?saved.proposals.map(p=>({...p,recipe:priceRecipe(p.recipe)})):saved.proposals,
-    members:base.members.map(member=>({...member,done:saved.done.includes(member.id)})),
-    votes:saved.ballots.you??{},results:saved.done.length===2?Object.entries(saved.ballots)
-      .flatMap(([user,votes])=>Object.entries(votes).map(([day,proposal])=>({user,day:+day,proposal}))):[]}
+    members:base.members.map(member=>({...member,done:member.id==='you'?saved.done.includes('you'):member.id===(saved.finalizedGuest??'guest')&&saved.done.includes('guest')})),
+    ...exampleVotes(saved,previewHome()?.guest?.id??'guest')}
 }
 export interface RecipeChange {all?:boolean; version?:string; day?:number;slot?:number;exclusions?:string[];replan?:{confirmed:true;ackPurchased:boolean}}
 export async function generate(manual = false, requested?: string, change?:RecipeChange) {
@@ -397,7 +433,10 @@ export async function generate(manual = false, requested?: string, change?:Recip
     if(change?.replan&&data?.status!=='open') throw new Error('Omplaneringen slutfördes inte. Den tidigare matsedeln finns kvar.')
     return
   }
-  return withExampleLock(()=>generateExample(requested,change))
+  return withExampleLock(()=>{
+    if(isPreview&&(!previewViewerActive()||!previewIsAdmin())) throw new Error('Bara hushållets administratör kan generera matförslag.')
+    return generateExample(requested,change)
+  })
 }
 
 export const proposalVersion = (proposals:Proposal[]) => proposals.map(p=>p.id).sort().join(',')

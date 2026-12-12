@@ -12,7 +12,7 @@ const url = Deno.env.get('SUPABASE_URL')!
 const service = createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false}})
 const account = Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? ''
 const token = Deno.env.get('CLOUDFLARE_AI_TOKEN') ?? ''
-const primat = Deno.env.get('PRIMAT_API_KEY') ?? ''
+const primat = Deno.env.get('MATVALET_PRIMAT_ENABLED')==='true' ? Deno.env.get('PRIMAT_API_KEY')??'' : ''
 
 const cronSecret = Deno.env.get('MATVALET_CRON_SECRET') ?? ''
 const vapidPublic = Deno.env.get('MATVALET_VAPID_PUBLIC') ?? ''
@@ -21,7 +21,7 @@ const vapidSubject = Deno.env.get('MATVALET_VAPID_SUBJECT') ?? ''
 const hasAI = /^[a-f0-9]{32}$/i.test(account)&&!!token
 
 async function publish(claim:Claim) {
-  const {data:priceRefresh} = await service.rpc('mat_claim_price_refresh',{enabled:!!primat})
+  const priceRefresh=primat?(await service.rpc('mat_claim_price_refresh',{enabled:true})).data:null
   let prices:PriceBook=priceRefresh?.prices??{}
   if(priceRefresh?.lease) {
     try {
@@ -61,7 +61,7 @@ async function deliver(mode:string, actor?:string, endpoint?:string) {
   const vapidDetails={subject:vapidSubject,publicKey:vapidPublic,privateKey:vapidPrivate}
   webPush.setVapidDetails(vapidSubject,vapidPublic,vapidPrivate)
   const app = new URL(Deno.env.get('MATVALET_APP_URL')!)
-  const {data,error}=await service.rpc('mat_take_notices',{mode,actor:actor??null,selected_endpoint:endpoint??null})
+  const {data,error}=await service.rpc('mat_notice_delivery_targets',{mode,actor:actor??null,selected_endpoint:endpoint??null})
   if(error) throw new Error('Notiser kunde inte hämtas.')
   let sent=0
   if(!Array.isArray(data)) return sent
@@ -72,6 +72,8 @@ async function deliver(mode:string, actor?:string, endpoint?:string) {
       link.searchParams.set('week',row.start_on)
       link.hash=message.view
       try {
+        const allowed=await service.rpc('mat_notice_delivery_allowed',{recipient:row.recipient,target_family:row.family,device:row.subscription})
+        if(allowed.data!==true) return false
         await webPush.sendNotification(row.subscription,JSON.stringify({...message,url:link.href}),{vapidDetails,TTL:120,timeout:3500})
         return true
       } catch (error) {
@@ -98,10 +100,10 @@ Deno.serve(async request=>{
     if(body.mode==='tick') {
       const targets=await service.rpc('mat_schedule_targets')
       if(targets.error) return reply(503,{error:'Schemat kunde inte hämtas.'})
-      for(const row of targets.data??[]) {
+      await Promise.all((Array.isArray(targets.data)?targets.data:[]).map(async (row:{actor:string;start_on:string})=>{
         const {data}=await service.rpc('mat_claim_for_week',{actor:row.actor,manual:false,has_ai:hasAI,requested:row.start_on,scheduled:true})
         if(data) await publish(data as Claim)
-      }
+      }))
     }
     try {return reply(200,{sent:await deliver(body.mode==='tick'?'tick':'ready')})}
     catch {return reply(503,{error:'Notiser kunde inte behandlas.'})}
@@ -110,6 +112,8 @@ Deno.serve(async request=>{
   if(!authorization?.startsWith('Bearer ')) return reply(401,{error:'Logga in för att fortsätta.'})
   const {data:{user},error:authError}=await service.auth.getUser(authorization.slice(7))
   if(authError||!user) return reply(401,{error:'Logga in för att fortsätta.'})
+  const active=await service.rpc('mat_active_actor',{actor:user.id})
+  if(active.data!==true) return reply(active.error?503:403,{error:active.error?'Medlemskapet kunde inte kontrolleras.':'Anslut till ett hushåll först.'})
   if(body?.mode==='config') return reply(200,{publicKey:vapidPrivate&&vapidSubject&&Deno.env.get('MATVALET_APP_URL')?vapidPublic:''})
   if(body?.mode==='ready'||body?.mode==='test') {
     if(body.mode==='test') {

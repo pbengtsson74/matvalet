@@ -1,5 +1,7 @@
 export const isPreview = import.meta.env.MODE === 'preview'
 export const storagePrefix = isPreview ? 'bengtssons-preview' : 'matvalet'
 
-export const secondTestHousehold = isPreview && new URLSearchParams(location.search).get('household')==='2'
-export const scheduleKey = storagePrefix + '-schedule' + (secondTestHousehold?'-2':'')
+const requestedHousehold=isPreview?new URLSearchParams(location.search).get('household')??'1':'1'
+export const previewHousehold=/^(?:[1-9]|10)$/.test(requestedHousehold)?Number(requestedHousehold):1
+export const householdSuffix=previewHousehold===1?'':'-'+previewHousehold
+export const scheduleKey=storagePrefix+'-schedule'+householdSuffix

@@ -587,3 +587,6 @@ body {font-size:15px}
   .sidebar nav.pilot-nav { grid-template-columns: repeat(6,minmax(0,1fr)); }
   .pilot-nav .nav-link { font-size: clamp(8px,2.4vw,11px); padding-inline: 1px; }
 }
+
+.household-settings .people li { flex-wrap: wrap; }
+.household-settings .people li > span:not(.avatar) { min-width: 0; overflow-wrap: anywhere; }

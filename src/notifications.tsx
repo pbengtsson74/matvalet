@@ -100,7 +100,7 @@ export function Notifications({state,notice,onWeek}:{state:Snapshot;notice:(valu
     <h2><Bell size={23}/> Notiser och planering</h2>
     <p>Hushållets tider följer svensk tid. Notiser väljs per person och aktiveras på varje enhet.</p>
     <form onSubmit={event=>{event.preventDefault();void perform(async()=>{setConfig(await configure({...scheduleChanged?{config:config.schedule}:{},kinds:config.kinds}));setScheduleChanged(false);notice('Planering och notisval sparades.')})}}>
-      {slots.map(kind=>{
+      {state.admin&&slots.map(kind=>{
         const slot=config.schedule[kind]
         return <fieldset key={kind}><legend>{labels[kind]}</legend>
           <label className="check-label"><input type="checkbox" checked={slot.enabled} onChange={e=>patch(kind,{...slot,enabled:e.target.checked})}/> Aktiverad</label>
@@ -108,11 +108,11 @@ export function Notifications({state,notice,onWeek}:{state:Snapshot;notice:(valu
           <label>Tid<input type="time" required value={slot.time} onChange={e=>patch(kind,{...slot,time:e.target.value})}/></label></div>
         </fieldset>
       })}
-      <label className="check-label"><input type="checkbox" checked={config.schedule.ready} onChange={e=>patch('ready',e.target.checked)}/> Skicka när matsedeln blir färdig</label>
+      {state.admin&&<label className="check-label"><input type="checkbox" checked={config.schedule.ready} onChange={e=>patch('ready',e.target.checked)}/> Skicka när matsedeln blir färdig</label>}
       <fieldset><legend>Mina notiser</legend>{notices.map(kind=><label key={kind} className="check-label"><input type="checkbox" checked={config.kinds.includes(kind)}
         onChange={e=>setConfig(previous=>({...previous,kinds:e.target.checked?[...previous.kinds,kind]:previous.kinds.filter(value=>value!==kind)}))}/>{noticeLabels[kind]}</label>)}</fieldset>
-      <div className="settings-actions"><button className="primary" disabled={working}>Spara planering och notisval</button>
-        <button className="secondary" type="button" disabled={working} onClick={()=>void perform(async()=>{setConfig(await configure({config:defaultSchedule,kinds:[...notices]}));setScheduleChanged(false);notice('Standardtider och notisval återställdes.')})}>Återställ standard</button></div>
+      <div className="settings-actions"><button className="primary" disabled={working}>{state.admin?'Spara planering och notisval':'Spara mina notiser'}</button>
+        <button className="secondary" type="button" disabled={working} onClick={()=>void perform(async()=>{setConfig(await configure({...state.admin?{config:defaultSchedule}:{},kinds:[...notices]}));setScheduleChanged(false);notice('Standardtider och notisval återställdes.')})}>Återställ standard</button></div>
     </form>
     {!demo&&<div className="settings-actions">
       <button className="secondary" disabled={working||!supported} onClick={()=>void perform(changePush)}>{enabled?'Avaktivera push på enheten':'Aktivera push på enheten'}</button>
