@@ -24,6 +24,7 @@ function Pilot(){
   const [portions,setPortions]=useState<number>()
   const [exclusions,setExclusions]=useState('')
   const [notice,setNotice]=useState('')
+  const [search,setSearch]=useState('')
   const recipe=pilotRecipe(entry,portions??entry.recipe.portions)
   const blocked=restrictionMatches(entry,exclusions.split(','))
   const review=allergenReview(recipe.ingredients)
@@ -47,12 +48,13 @@ function Pilot(){
     <header className="catalog-header">
       <a href="./">Till Matvalets förhandsvisning</a>
       <h1>Receptkatalog</h1>
-      <p>{expanded?'MAT-021–024':'MAT-020'} · {available.length} godkända recept. Piloten används för granskning inför veckoplaneringen.</p>
+      <p>{expanded?'Matvalet v1.1.0':'MAT-020'} · {available.length} godkända recept. Piloten används för granskning inför veckoplaneringen.</p>
     </header>
     <div className="catalog-grid">
       <aside className="panel catalog-nav" aria-label="Pilotens recept">
         <h2>Recept</h2>
-        {latest.map(item=><button type="button" className="nav-link" aria-current={item.id===id?'true':undefined} key={item.id} onClick={()=>{
+        {expanded&&<label>Sök recept<input type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Namn eller kategori"/></label>}
+        {latest.filter(item=>[item.recipe.name,item.recipe.category,...item.recipe.tags].join(' ').toLocaleLowerCase('sv').includes(search.trim().toLocaleLowerCase('sv'))).map(item=><button type="button" className="nav-link" aria-current={item.id===id?'true':undefined} key={item.id} onClick={()=>{
           setId(item.id);setVersion(undefined);setPortions(undefined);setNotice('')
         }}>{item.recipe.name}</button>)}
       </aside>

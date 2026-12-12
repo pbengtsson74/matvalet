@@ -1,5 +1,5 @@
 import { canonical, categories, groups, scale, units, type Ingredient, type Recipe } from '../../supabase/functions/_shared/domain.ts'
-import { normalizeQuantity, priceKey, recipePricing } from '../../supabase/functions/_shared/pricing.ts'
+import { hasInternalPrice, normalizeQuantity, priceKey, recipePricing } from '../../supabase/functions/_shared/pricing.ts'
 import own from './own-recipes.json'
 
 const ownLicense = 'Matvalets egen reservsamling. Godkänd för Matvalets interna pilot.'
@@ -9,6 +9,7 @@ const bookRevision = 'https://sv.wikibooks.org/w/index.php?title=Kokboken%2FPann
 
 export const sources = {
   matvalet: {name:'Matvalets reservsamling', license:ownLicense, url:'', licenseUrl:'', credit:'Matvalets befintliga receptsamling'},
+  eget: {name:'Matvalets egna vardagsrecept',license:'Matvalets originalrecept för katalogen och förhandsvisningen.',url:'',licenseUrl:'',credit:'Matvalet'},
   wikibooks: {
     name:'Wikibooks Kokboken', license:bookLicense, url:article,
     licenseUrl:'https://creativecommons.org/licenses/by-sa/4.0/',
@@ -69,6 +70,31 @@ const reviewedIngredients: Record<string,IngredientReview> = {
   pasta:{contains:['gluten'],check:['ägg']},
   tortillabröd:{contains:['gluten'],check:['soja','mjölk','sesam']},
   falukorv:{check:['mjölk','soja','senap','gluten']},
+  'selleri':{contains:['selleri']},'rotselleri':{contains:['selleri']},'tahini':{contains:['sesam']},'sesamfrön':{contains:['sesam']},
+  'jordnötssmör':{contains:['jordnötter']},'jordnötter':{contains:['jordnötter']},
+  'sojasås':{contains:['soja','gluten']},'tofu':{contains:['soja']},
+  'senap':{contains:['senap'],check:['sulfiter']},'dijonsenap':{contains:['senap'],check:['sulfiter']},
+  'gnocchi':{contains:['gluten'],check:['ägg','mjölk']},'risoni':{contains:['gluten'],check:['ägg']},
+  'lasagneplattor':{contains:['gluten'],check:['ägg']},'pizzadeg':{contains:['gluten'],check:['mjölk','soja']},
+  'surdegsbröd':{contains:['gluten'],check:['sesam']},'pitabröd':{contains:['gluten'],check:['sesam','mjölk']},
+  'hamburgerbröd':{contains:['gluten'],check:['ägg','mjölk','sesam','soja']},
+  'ströbröd':{contains:['gluten'],check:['mjölk','ägg']},'panko':{contains:['gluten'],check:['mjölk','ägg','soja']},
+  'bulgur':{contains:['gluten']},'havregryn':{contains:['gluten']},'matvete':{contains:['gluten']},'risnudlar':{check:['gluten']},
+  'fetaost':{contains:['mjölk']},'mozzarella':{contains:['mjölk']},'crème fraîche':{contains:['mjölk']},
+  'parmesan':{contains:['mjölk'],check:['ägg']},
+  'bacon':{check:['soja','mjölk']},'skinka':{check:['soja','mjölk','senap']},
+  'chorizo':{check:['gluten','mjölk','soja','senap','selleri','sulfiter']},
+  'röd currypasta':{check:['kräftdjur','skaldjur','fisk','soja','gluten','selleri','senap','jordnötter']},
+  'torskfilé':{contains:['fisk']},'sejfilé':{contains:['fisk']},'sardiner':{contains:['fisk']},'makrill':{contains:['fisk']},
+  'räkor':{contains:['kräftdjur','skaldjur'],check:['sulfiter']},
+  'torkade aprikoser':{check:['sulfiter']},'russin':{check:['sulfiter']},'vinäger':{check:['sulfiter']},'oliver':{check:['sulfiter']},
+  'ananas':{},'aubergine':{},'blandfärs':{},'blomkål':{},'butternutpumpa':{},'chiliflakes':{},'dill':{},
+  'fläskfilé':{},'fläskfärs':{},'fläskkarré':{},'fläskkotlett':{},'gröna linser':{},'grönkål':{},'gurkmeja':{},
+  'honung':{},'ingefära':{},'kanel':{},'kidneybönor':{},'kikärter':{},'kokosmjölk':{},'koriander':{},'kycklingfärs':{},
+  'kycklinglårfilé':{},'kålrot':{},'lime':{},'lövbiff':{},'majs':{},'majsmjöl':{},'palsternacka':{},'persilja':{},
+  'polenta':{},'purjolök':{},'quinoa':{},'risottoris':{},'röda linser':{},'rödbeta':{},'rödlök':{},'sallad':{},
+  'salvia':{},'solrosfrön':{},'spiskummin':{},'svarta bönor':{},'svartpeppar':{},'sötpotatis':{},'timjan':{},
+  'tomat':{},'vita bönor':{},'zucchini':{},'äpple':{},
   curry:{check:['senap','selleri','gluten']},
 }
 
@@ -91,12 +117,13 @@ export function validateEntry(entry:CatalogEntry):string[] {
   if(!Object.hasOwn(sources,entry.source)||!text(entry.sourceRevision)||!/^\d{4}-\d{2}-\d{2}$/.test(entry.reviewedAt)) errors.push('Källa, revision eller granskningsdatum saknas.')
   if(entry.source==='wikibooks'&&(entry.sourceRevision!==bookRevision||entry.id!=='wikibooks-5887')) errors.push('Wikibooks-revisionen saknar licenskontroll.')
   if(!['approved','pending','rejected','withdrawn'].includes(entry.status)) errors.push('Ogiltig granskningsstatus.')
-  if(entry.image!=='none'&&(entry.image!=='local-category'||entry.source!=='matvalet')) errors.push('Bilden saknar godkänd rättighetskälla.')
+  if(entry.image!=='none'&&(entry.image!=='local-category'||entry.source==='wikibooks')) errors.push('Bilden saknar godkänd rättighetskälla.')
   if(!text(recipe.name)||!text(recipe.description)||!text(entry.note)||!categories.includes(recipe.category)) errors.push('Namn, beskrivning, kategori eller granskningsanteckning saknas.')
   if(!Number.isInteger(recipe.portions)||recipe.portions<1||recipe.portions>30) errors.push('Ogiltigt portionsantal.')
   if(!Number.isInteger(recipe.minutes)||recipe.minutes<1||recipe.minutes>240) errors.push('Ogiltig tillagningstid.')
   if(recipe.steps.length<2||recipe.steps.some(step=>!text(step))) errors.push('Tillagningssteg saknas eller är ogiltiga.')
   if(!recipe.ingredients.length||recipe.ingredients.some(i=>!text(i.name)||!groups.includes(i.group)||!units.includes(canonical(i.unit))||!normalizeQuantity(i.amount,i.unit)||i.amount>10000)) errors.push('Ogiltig ingrediens, mängd eller enhet.')
+  if(recipe.ingredients.some(ingredient=>!hasInternalPrice(ingredient))) errors.push('Minst en ingrediens saknar internt pris i angiven enhet.')
   if(allergenReview(recipe.ingredients).unknown.length) errors.push('Minst en ingrediens saknar allergengranskning.')
   return errors
 }
@@ -118,8 +145,14 @@ export function approvedRecipes(entries:CatalogEntry[]) {
 export function restrictionMatches(entry:CatalogEntry, exclusions:string[]) {
   const review=allergenReview(entry.recipe.ingredients)
   const names=[...entry.recipe.ingredients.map(i=>priceKey(i.name)),...review.contains,...review.verify]
-  const aliases:Record<string,string>={laktos:'mjölk',mjölkprotein:'mjölk',komjölk:'mjölk',laktosintolerans:'mjölk',celiaki:'gluten',glutenintolerans:'gluten',sojaallergi:'soja'}
-  return exclusions.map(value=>canonical(value)).filter(Boolean).filter(value=>names.includes(aliases[value]??priceKey(value)))
+  const aliases:Record<string,string>={
+    laktos:'mjölk',mjölkprotein:'mjölk',mjölkprodukter:'mjölk',komjölk:'mjölk',laktosintolerans:'mjölk',
+    celiaki:'gluten',glutenintolerans:'gluten',sojaallergi:'soja',jordnötsallergi:'jordnötter',
+    skaldjursallergi:'skaldjur',svaveldioxid:'sulfiter',sulfit:'sulfiter',
+  }
+  const legumes=/bönor|kikärter|linser|ärtor|jordnöt|soja|tofu/
+  return exclusions.map(value=>canonical(value)).filter(Boolean).filter(value=>
+    value==='baljväxter'?names.some(name=>legumes.test(name)):names.includes(aliases[value]??priceKey(value)))
 }
 
 export function pilotRecipe(entry:CatalogEntry, portions:number) {

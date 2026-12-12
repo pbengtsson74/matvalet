@@ -1,5 +1,6 @@
 import { canonical, type Preferences, type Proposal, type Recipe, type Settings } from '../../supabase/functions/_shared/domain.ts'
 import { fits, reserve } from '../../supabase/functions/_shared/recipes.ts'
+import { expandedRecipes } from './expanded-recipes'
 import { approvedRecipes, catalog, pilotRecipe, restrictionMatches, type CatalogEntry } from './catalog'
 
 const reviewedAdditions = {
@@ -20,7 +21,7 @@ const reviewedAdditions = {
   'Laxpasta med spenat':'laxpasta-spenat',
 } as Record<string,string>
 
-export const planningEntries = [...catalog,...reserve.flatMap((recipe):CatalogEntry[] => {
+export const planningEntries = [...catalog,...expandedRecipes,...reserve.flatMap((recipe):CatalogEntry[] => {
   const dishGroup=reviewedAdditions[recipe.name]
   return dishGroup ? [{
     id:dishGroup,dishGroup,recipe,version:1,source:'matvalet',sourceRevision:'74db14182a1bd12c3079055b8af0e8f6367e0a3a',

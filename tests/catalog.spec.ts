@@ -27,3 +27,16 @@ test('fristående MAT-020-pilot granskar, skalar och underkänner recept utan ex
   await expect(page.getByText(/11 godkända recept/)).toBeVisible()
   expect(outside).toEqual([])
 })
+
+test('den utökade katalogen visar 120 recept, kan sökas och öppnar granskade egna recept',async({page})=>{
+  const base=process.env.MATVALET_PREVIEW_URL??'http://127.0.0.1:4174/matvalet/preview/'
+  await page.goto(new URL('catalog.html?expanded=1',base).href)
+  await expect(page.getByText(/120 godkända recept/)).toBeVisible()
+  await page.getByLabel('Sök recept').fill('Jordnötskyckling')
+  await page.getByRole('button',{name:'Jordnötskyckling med gurka och ris',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Jordnötskyckling med gurka och ris'})).toBeVisible()
+  await expect(page.getByText('Identifierat i receptet: jordnötter.')).toBeVisible()
+  await expect(page.getByText('Matvalets egna vardagsrecept')).toBeVisible()
+  await page.getByRole('combobox',{name:'Portioner',exact:true}).selectOption('8')
+  await expect(page.locator('article > .ingredients').getByText('130 g',{exact:true})).toBeVisible()
+})

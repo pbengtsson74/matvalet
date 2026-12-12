@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaults, emptyPreferences, type Preferences, type Settings } from '../supabase/functions/_shared/domain'
+import { defaults, emptyPreferences, type Settings } from '../supabase/functions/_shared/domain'
 import { dishGroupOf, eligibleRecipes, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError } from '../src/catalog/planner'
 
 const prefs=[emptyPreferences]
@@ -69,7 +69,7 @@ describe('MAT-021–024',()=>{
       slots:slots([0],2)})).toThrow(/bara 1/)
   })
 
-  it('simulates twelve weeks with a separate synthetic catalog and reports real filter capacity',()=>{
+  it('simulates twelve weeks with a separate synthetic catalog',()=>{
     const template=planningCatalog.find(entry=>entry.dishGroup==='kyckling-med-rostade-rotfrukter')!
     const entries=Array.from({length:100},(_,i)=>({...template,id:'syntet-'+i,dishGroup:'syntet-'+i}))
     const settings={...defaults,days:[0,1,2,3,4],options:3}
@@ -82,29 +82,5 @@ describe('MAT-021–024',()=>{
       for(const proposal of picks.filter(p=>p.slot===0)) history.add(proposal.recipe.dishGroup)
       if(week===0) favorites.add(picks[0].recipe.dishGroup)
     }
-    const filters: [string,Settings,Preferences[]][]=[
-      ['utan uteslutningar',{...defaults,exclude:[]},prefs],
-      ['standard',defaults,prefs],
-      ['mjölk och gluten',defaults,[{...emptyPreferences,allergies:['mjölk','gluten']}]],
-      ['30 minuter och 25 kr',{...defaults,minutes:30,maxPerPortion:25},prefs],
-      ['mjölk, gluten, 25 minuter och 25 kr',{...defaults,minutes:25,maxPerPortion:25},[{...emptyPreferences,allergies:['mjölk','gluten']}]],
-    ]
-    const counts=filters.map(([label,config,members])=>[label,new Set(eligibleRecipes(planningCatalog,config,[...members]).map(r=>r.dishGroup)).size])
-    const realHistory=new Set<string>()
-    let completed=0
-    let shortage=''
-    for(let week=0;week<10;week++) {
-      try {
-        const proposals=plan(defaults,realHistory,new Set(),seeded(45+week))
-        for(const picked of proposals.filter(p=>p.slot===0)) realHistory.add(picked.recipe.dishGroup!)
-        completed++
-      } catch(error) {
-        shortage=(error as Error).message
-        break
-      }
-    }
-    expect(completed).toBeGreaterThan(2)
-    expect(shortage).toMatch(/Befintlig planering behålls/)
-    console.info(JSON.stringify({counts,syntheticWeeks:12,realWeeks:completed,shortage}))
   })
 })

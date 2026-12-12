@@ -146,6 +146,7 @@ function FavoritesView({state,busy,run,onRecipe}: {state:Snapshot;busy:boolean;r
 }
 
 function FoodPhoto({recipe}: {recipe:Proposal['recipe']}) {
+  if(isPreview&&recipe.catalogId&&planningCatalog.find(entry=>entry.id===recipe.catalogId&&entry.version===recipe.catalogVersion)?.image==='none') return null
   const source=foodImage(recipe)
   return <figure className="food-photo">
     <img src={source} alt="" width={344} height={344} loading="lazy" decoding="async" onError={e=>{
