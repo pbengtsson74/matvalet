@@ -27,15 +27,15 @@ const themeKey = storagePrefix + '-theme'
 function Brand() {
   return <div className="brand">{isPreview?<span className="brand-icon brand-symbol" aria-hidden="true"><Utensils size={27}/><Sprout size={16}/></span>:<img className="brand-icon" src="./brand-thumb.webp" width={42} height={42} alt=""/>}<span><strong>{isPreview?'Matvalet':'Bengtssons Matval'}</strong><small>Planera, laga och handla tillsammans</small></span></div>
 }
-function Modal({title,children,close}: {title:string;children:ReactNode;close:()=>void}) {
+function Modal({title,children,close,recipe=false}: {title:string;children:ReactNode;close:()=>void;recipe?:boolean}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(()=>{
     const dialog=ref.current
     dialog?.showModal()
     return ()=>{ dialog?.close() }
   },[])
-  return <dialog aria-label={title} ref={ref} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===e.currentTarget) close()}}>
-    <div className="dialog-content"><button className="icon-btn dialog-close" aria-label="Stäng" onClick={close}><X size={21}/></button>{children}</div>
+  return <dialog className={recipe?'recipe-dialog':undefined} aria-label={title} ref={ref} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===e.currentTarget) close()}}>
+    <div className="dialog-content"><div className={recipe?'recipe-close-bar':undefined}><button className="icon-btn dialog-close" aria-label="Stäng" onClick={close}><X size={21}/></button></div>{children}</div>
   </dialog>
 }
 function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
@@ -96,12 +96,15 @@ function FoodPhoto({recipe}: {recipe:Proposal['recipe']}) {
     <figcaption>Exempelbild</figcaption>
   </figure>
 }
+function RecipeMeta({recipe, portions=recipe.portions}: {recipe:Proposal['recipe'];portions?:number}) {
+  return <div className="meta recipe-meta"><span><Clock3 size={15}/> {recipe.minutes} min</span><span><UsersRound size={15}/> {portions} port.</span><span><Coins size={15}/> ca {money(recipeCost(recipe,portions)/portions)} per portion</span></div>
+}
 function WeekHeader({state, photo}: {state:Snapshot;photo?:Proposal['recipe']}) {
   const done=state.members.find(member=>member.id===state.me)?.done
   const status=state.status==='paused'?'Planeringsuppehåll':state.status==='ready'?'Matsedeln är klar':state.status==='open'?(done?'Dina val är sparade':'Valet är öppet'):state.status==='generating'?'Förbereder förslag':'Väntar på förslag'
   return <header className="week-hero">
     {photo&&<div className="hero-photo"><FoodPhoto recipe={photo}/></div>}
-    <div className="hero-copy"><div className="hero-status"><span/>{status}</div><h1>Vad ska vi äta?</h1><p>God mat. Gemensamma val.</p>
+    <div className="hero-copy"><div className="hero-status"><span/>{status}</div><h1>Vad ska vi äta?</h1>
       <WeekPill start={state.start}/></div>
   </header>
 }
@@ -111,13 +114,13 @@ function PageTitle({label,title,description,aside}: {label:string;title:string;d
 function WeekPill({start}: {start:string}) {
   return <div className="week-pill"><div className="week-icon"><CalendarDays size={21}/></div><div><strong>Vecka {isoWeek(start).week}</strong><span>{dateFmt.format(dateAt(start,0))} – {dateFmt.format(dateAt(start,6))}</span></div></div>
 }
-function WeekNavigation({state,onWeek,compact=false}: {state:Snapshot;onWeek:(start?:string)=>void;compact?:boolean}) {
+function WeekNavigation({state,onWeek}: {state:Snapshot;onWeek:(start?:string)=>void}) {
   const relative=(days:number)=>dateAt(state.start,days).toISOString().slice(0,10)
   const upcoming=state.start>state.currentStart
   const limit=dateAt(state.currentStart,728).toISOString().slice(0,10)
-  return <section className={'week-controls'+(compact?' compact-week':'')} aria-label="Veckonavigering">
+  return <section className="week-controls compact-week" aria-label="Veckonavigering">
     <button className="secondary" aria-label="Föregående vecka" disabled={!upcoming} onClick={()=>onWeek(relative(-7))}><ChevronLeft size={17}/></button>
-    <div>{upcoming?<button className="text-button" aria-label="Till aktuell vecka" onClick={()=>onWeek()}>{compact?'Vecka '+isoWeek(state.start).week:'Till aktuell vecka'}</button>:<span>{compact?'Vecka '+isoWeek(state.start).week:'Aktuell vecka'}</span>}</div>
+    <div>{upcoming?<button className="text-button" aria-label="Till aktuell vecka" onClick={()=>onWeek()}>Vecka {isoWeek(state.start).week}</button>:<span>Vecka {isoWeek(state.start).week}</span>}</div>
     <button className="secondary" aria-label="Nästa vecka" disabled={state.start>=limit} onClick={()=>onWeek(relative(7))}><ChevronRight size={17}/></button>
   </section>
 }
@@ -168,7 +171,7 @@ function ChoiceSummary({state,onEdit,onRecipe,historical=false}: {state:Snapshot
           <div className="choice-detail">
             <span className="choice-weekday">{days[day]}</span>
             <h3>{current.recipe.name}</h3>
-            <small>{meal.portions} portioner · Ca {money(recipeCost(current.recipe,meal.portions)/meal.portions)} per portion</small>
+            <RecipeMeta recipe={current.recipe} portions={meal.portions}/>
             {winningId&&current.id!==winningId&&<small>Ändrad efter omröstning</small>}
             <button className="text-button" onClick={()=>onRecipe(current,meal.portions)}>Visa recept</button>
           </div>
@@ -186,7 +189,7 @@ function ChoiceSummary({state,onEdit,onRecipe,historical=false}: {state:Snapshot
           {selected&&!paused&&<FoodPhoto recipe={selected.recipe}/>}
           <div className="choice-detail"><strong>{days[day]}</strong>
             <span className="choice-state">{paused?'Överhoppad':selected?.recipe.name??'Inget val registrerat'}</span>
-            {selected&&!paused&&<small>Ca {money(selected.recipe.price)} per portion</small>}
+            {selected&&!paused&&<RecipeMeta recipe={selected.recipe}/>}
           </div>
           <div className="choice-buttons">
             {selected&&!paused&&<button className="text-button" onClick={()=>onRecipe(selected)}>Recept</button>}
@@ -223,7 +226,7 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onChange,onWeek,hom
   }
 
   return <>
-    {home?<WeekHeader state={state} photo={state.proposals[0]?.recipe}/>:<div className="vote-title"><h1>Mina val</h1><WeekNavigation state={state} onWeek={onWeek} compact/></div>}
+    {home?<WeekHeader state={state} photo={state.proposals[0]?.recipe}/>:<div className="vote-title"><h1>Mina val</h1><WeekNavigation state={state} onWeek={onWeek}/></div>}
     {home&&state.pausedDays?.length ? <p className="pause-note"><CalendarDays size={16}/> Överhoppade dagar: {state.pausedDays.map(d=>days[d]).join(', ')}</p>:null}
     {state.status==='paused' ? <Empty icon={<CalendarDays/>} title="Planeringsuppehåll" description="Veckan har inga aktiva middagsdagar och kostnaden är 0 kr. Planeringen återupptas efter uppehållet."/>
     : state.status==='ready' ? <Empty icon={<CircleCheck/>} title="Matsedeln är klar!" description="Se vilka rätter som vann och öppna veckans recept."><button className="primary" onClick={onMenu}>Se matsedeln <ArrowRight size={17}/></button></Empty>
@@ -255,7 +258,7 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onChange,onWeek,hom
           return <article className={'recipe-card '+(selected?'selected':'')} key={p.id}>
             <button type="button" className="recipe-choice" aria-pressed={selected} aria-label={'Välj '+p.recipe.name} disabled={busy} onClick={()=>void run('vote',{day,proposal:p.id})}>
               <FoodPhoto recipe={p.recipe}/>
-              <div className="recipe-copy"><span className="category">{p.recipe.category}</span><h3>{p.recipe.name}</h3><p>{p.recipe.description}</p><div className="meta"><span><Clock3 size={15}/> {p.recipe.minutes} min</span><span><UsersRound size={15}/> {p.recipe.portions} port.</span><span><Coins size={15}/> ca {fmt.format(p.recipe.price)} kr/port.</span></div><span className={'choice-pill'+(selected?' is-selected':'')}>{selected?<><Check size={16}/> Vald</>:'Välj'}</span></div>
+              <div className="recipe-copy"><span className="category">{p.recipe.category}</span><h3>{p.recipe.name}</h3><p>{p.recipe.description}</p><RecipeMeta recipe={p.recipe}/><span className={'choice-pill'+(selected?' is-selected':'')}>{selected?<><Check size={16}/> Vald</>:'Välj'}</span></div>
             </button>
             <div className="proposal-actions">
               <button className="recipe-link" aria-label={'Visa recept för '+p.recipe.name} onClick={()=>onRecipe(p)}>Visa recept <ChevronRight size={15}/></button>
@@ -332,7 +335,7 @@ function MenuView({state,busy,run,onRecipe,onVote,onArchive,onReplan,onRevision}
         const isToday=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeZone:'Europe/Stockholm'}).format(dateAt(state.start,m.day))===today
         return <article className={'meal-card panel '+(isToday?'today':'')} key={m.day}><FoodPhoto recipe={p.recipe}/><div className="recipe-copy">
           <div className="category">{days[m.day]} · {dateFmt.format(dateAt(state.start,m.day))}{isToday?' · Idag':''}</div>
-          <h3>{p.recipe.name}</h3><div className="meta"><span><Clock3 size={15}/> {p.recipe.minutes} min</span><span><UsersRound size={15}/> {m.portions} port.</span><span>ca {money(recipeCost(p.recipe,m.portions))}</span></div>
+          <h3>{p.recipe.name}</h3><RecipeMeta recipe={p.recipe} portions={m.portions}/>
           <p className="result-note">{modified?'Ändrad · Ursprungligt val: '+original.recipe.name+' · ':''}{m.reason}{m.decider?' · '+(state.members.find(v=>v.id===m.decider)?.name??'Familjemedlem'):''}</p>
           {state.results.length>0&&<details className="result-details"><summary>Visa röster</summary>{state.results.filter(v=>v.day===m.day).map(v=><div key={v.user}>{state.members.find(u=>u.id===v.user)?.name} · {state.proposals.find(pr=>pr.id===v.proposal)?.recipe.name}</div>)}</details>}
         </div><div className="meal-actions"><button className="text-button" onClick={()=>onRecipe(p,m.portions)}>Visa recept <ChevronRight size={15}/></button>{!ended&&!state.archived&&!state.replanning&&<button className="text-button quiet" onClick={()=>{setReplacement(p.id);setEditing(m.day)}}>Byt rätt</button>}</div></article>
@@ -378,16 +381,23 @@ function RecipeDialog({p,initial,state,busy,run,close}: {p:Proposal;initial:numb
   const [saving,setSaving]=useState(false)
   const winner=state.archived?undefined:state.meals.find(m=>m.proposal===p.id)
   const weekOpen=dateAt(state.start,7).getTime()+12*3600000>Date.now()
-  return <Modal title={p.recipe.name} close={close}><div className="recipe-cover"><FoodPhoto recipe={p.recipe}/></div><span className="eyebrow">{p.recipe.category}</span><h2>{p.recipe.name}</h2><p>{p.recipe.description}</p>
-    <div className="meta"><span><Clock3 size={17}/> {p.recipe.minutes} min</span><span>{p.recipe.price<=35?'Budgetvänlig':'Högre prisnivå'} · ca {money(p.recipe.price)} per portion</span><span>{p.recipe.lunchbox?'Passar som matlåda':'Ät helst nylagat'}</span></div>
-    {state.source==='reserve'&&<p className="form-note">Reservrecept från receptsamlingen i Bengtssons Matval.</p>}
-    <p className="recipe-price">Ca {money(recipeCost(p.recipe,portions))} för {portions} portioner.</p><PriceNote proposals={[p]}/>
+  return <Modal title={p.recipe.name} close={close} recipe>
+    <div className="recipe-cover"><FoodPhoto recipe={p.recipe}/></div>
+    <h2>{p.recipe.name}</h2><p>{p.recipe.description}</p>
+    <RecipeMeta recipe={p.recipe} portions={portions}/>
+    <p className="recipe-price">Receptkostnad · ca {money(recipeCost(p.recipe,portions))}</p>
+    <label className="portion-control">Portioner<input type="number" min={1} max={30} value={portions} onChange={e=>setPortions(Math.max(1,Math.min(30,Number(e.target.value))))}/></label>
+    <h3>Ingredienser</h3>
     <p className="allergy-note">Recepten kan innehålla allergener. Kontrollera alltid ingredienser och produktmärkning. AI-genererade recept kan inte garanteras vara allergisäkra.</p>
-    <div className="recipe-section"><h3>Ingredienser</h3><label className="portion-control">Portioner<input type="number" min={1} max={30} value={portions} onChange={e=>setPortions(Math.max(1,Math.min(30,Number(e.target.value))))}/></label></div>
     <ul className="ingredients">{scale(p.recipe,portions).map((i,index)=><li key={index}><span>{i.name}</span><strong>{fmt.format(i.amount)} {i.unit}</strong></li>)}</ul>
     {winner&&weekOpen&&portions!==winner.portions&&<button className="secondary" disabled={busy} onClick={()=>setSaving(true)}>Spara {portions} portioner till matsedeln</button>}
     {saving&&<div className="inline-confirm"><p>Handlingslistan räknas om för hela familjen.</p><button className="primary" disabled={busy} onClick={async()=>{if(await run('portions',{day:p.day,proposal:p.id,portions,confirmed:true})) setSaving(false)}}>Bekräfta</button><button className="text-button" onClick={()=>setSaving(false)}>Avbryt</button></div>}
     <h3>Gör så här</h3><ol className="cooking-steps">{p.recipe.steps.map((s,i)=><li key={i}>{s}</li>)}</ol>
+    <details className="recipe-extra"><summary>Recept- och prisinformation</summary>
+      <p>{p.recipe.price<=35?'Budgetvänlig':'Högre prisnivå'} · {p.recipe.lunchbox?'Passar som matlåda':'Ät helst nylagat'}</p>
+      {state.source==='reserve'&&<p>Reservrecept från receptsamlingen i Bengtssons Matval.</p>}
+      {p.recipe.pricing?<PriceNote proposals={[p]}/>:<p>Kostnaden är uppskattad för mängden som används. Hela förpackningar kan kosta mer.</p>}
+    </details>
     {winner&&<div className="ratings"><h3>Vad tyckte du?</h3>{[['favorite','Favorit'],['like','Gillar'],['avoid','Vill inte äta igen']].map(([value,label])=><button className="secondary" key={value} aria-pressed={state.ratings[p.recipe.name]===value} disabled={busy} onClick={()=>void run('rate',{proposal:p.id,label:state.ratings[p.recipe.name]===value?null:value})}>{label}</button>)}</div>}
   </Modal>
 }
@@ -423,7 +433,7 @@ function ShopView({state,busy,run,onMenu,onWeek,notice}: {state:Snapshot;busy:bo
     try {await navigator.clipboard.writeText(text);notice('Handlingslistan kopierades.')} catch {notice('Det gick inte att kopiera från den här enheten.')}
   }
   return <>
-    <div className="vote-title"><h1>Handlingslista</h1><WeekNavigation state={state} onWeek={onWeek} compact/></div>
+    <div className="vote-title"><h1>Handlingslista</h1><WeekNavigation state={state} onWeek={onWeek}/></div>
     {state.status==='ready'&&<section className="shop-overview panel" aria-label="Veckans inköp">
       <div><ShoppingBasket size={20}/><span><strong>{items.length} varor</strong><small>{items.filter(i=>!i.checked&&!i.home).length} kvar att köpa</small></span></div>
       <div><Coins size={20}/><span><strong>ca {money(state.meals.reduce((total,meal)=>{
@@ -626,6 +636,16 @@ function App() {
   useEffect(()=>{
     document.documentElement.dataset.theme=theme
     localStorage.setItem(themeKey,theme)
+    const system=window.matchMedia('(prefers-color-scheme: dark)')
+    const updateChromeColor=()=>{
+      const dark=theme==='dark'||(theme==='system'&&system.matches)
+      document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach(meta=>{
+        meta.content=dark?'#233831':'#F5F6F0'
+      })
+    }
+    updateChromeColor()
+    system.addEventListener('change',updateChromeColor)
+    return ()=>system.removeEventListener('change',updateChromeColor)
   },[theme])
   useEffect(()=>{
     if(!supabase) return

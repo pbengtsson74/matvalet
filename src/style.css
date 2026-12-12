@@ -532,3 +532,50 @@ body {font-size:15px}
   .daily-heading {display:none}
   .toast {bottom:calc(71px + env(safe-area-inset-bottom))}
 }
+
+/* Compact home, recipe cards and cooking dialog. */
+.week-hero {min-height:171px;margin-bottom:var(--space-stack)}
+.hero-copy {padding-block:14px}
+.week-hero h1 {font-size:clamp(29px,4vw,47px);margin:7px 0}
+.week-hero .week-pill {margin:3px 0 0}
+.workspace > .compact-week {width:max-content;margin:0 auto 10px}
+.choice-pill {background:var(--accent);color:var(--accent-ink);border-color:transparent;padding:5px 13px}
+.choice-pill.is-selected {background:var(--choice-fill);color:var(--choice-ink)}
+.proposal-actions {gap:0 6px;padding:0 8px 0;justify-content:flex-end}
+.proposal-actions .recipe-link {margin:0;padding:0 7px}
+.proposal-actions .text-button {padding:0 7px}
+.choice-vote-details summary,.result-details summary {min-height:36px;padding:7px 0}
+.choice-vote-details dl {gap:3px 10px;margin:0 0 5px}
+.recipe-dialog {
+  width:min(600px,calc(100% - 24px));
+  max-height:calc(100dvh - max(24px,env(safe-area-inset-top) + env(safe-area-inset-bottom)));
+  border-radius:var(--radius-card);
+}
+.recipe-dialog .dialog-content {padding:0 18px 18px}
+.recipe-close-bar {position:sticky;top:8px;z-index:2;height:0}
+.recipe-close-bar .dialog-close {right:-10px;top:0;width:var(--touch);height:var(--touch)}
+.recipe-dialog .recipe-cover {margin:0 -18px 10px}
+.recipe-dialog .recipe-cover .food-photo {height:clamp(115px,29vh,180px)}
+.recipe-dialog h2 {font:760 clamp(22px,4vw,28px)/1.14 var(--font-ui);margin:0 0 5px;padding:0}
+.recipe-dialog h3 {margin-top:11px}
+.recipe-dialog p {margin:5px 0 8px}
+.recipe-dialog .recipe-meta {font-size:13px;gap:4px 12px}
+.recipe-dialog .recipe-price {margin:9px 0 5px;font-size:15px}
+.recipe-dialog .portion-control {display:flex;align-items:center;gap:8px;width:max-content}
+.recipe-dialog .portion-control input {min-height:var(--touch)}
+.recipe-dialog .allergy-note {margin:5px 0;padding:7px 9px}
+.recipe-dialog .recipe-extra {margin-top:12px;padding:0 10px;border-radius:var(--radius-control);background:var(--soft-alt)}
+.recipe-extra summary {min-height:var(--touch);padding:11px 0;cursor:pointer;font-weight:650}
+@media (min-width:1020px) {
+  .voting-recipes {grid-template-columns:repeat(2,minmax(0,1fr));max-width:880px}
+  .voting-recipes .recipe-choice {grid-template-columns:clamp(100px,12vw,150px) minmax(0,1fr);grid-template-rows:auto;align-items:center;gap:10px;padding:10px}
+  .voting-recipes .recipe-choice .food-photo {grid-column:auto;width:100%;height:auto;aspect-ratio:1.04}
+}
+@media (max-width:670px) {
+  .topbar {padding-top:calc(12px + env(safe-area-inset-top))}
+  .week-hero {min-height:144px}
+  .hero-copy {padding-block:10px}
+  .week-hero h1 {font-size:clamp(27px,7vw,34px)}
+  .week-hero .week-pill {margin-top:3px}
+  .recipe-dialog .recipe-cover .food-photo {height:clamp(116px,32vw,173px)}
+}

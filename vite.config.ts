@@ -20,6 +20,8 @@ export default defineConfig(({mode}) => ({
       manifest.id = '/matvalet/preview/'
       manifest.name = 'Bengtssons Matval – förhandsvisning'
       manifest.short_name = 'Matval Preview'
+      manifest.theme_color = '#F5F6F0'
+      manifest.background_color = '#F5F6F0'
       writeFileSync(path, JSON.stringify(manifest, null, 2) + '\n')
     },
     generateBundle(_, bundle) {
