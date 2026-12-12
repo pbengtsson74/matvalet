@@ -63,3 +63,13 @@ it('avslutar vid 401 och inte använder produkter utan läsbar vikt eller jämf�
   expect(calls).toBe(1)
   expect(typicalPrice([1,2].map(n=>({name:'Potatis',available:true,gtin:String(n),amount:0,unit:'g',prices:{regular:19}})),'potatis','kg',18)).toBeNull()
 })
+
+it('skiljer fläskfilé från ytterfilé, använder enhetspris och sorterar bort bekräftat äldre prov',()=>{
+  const row=(id:string,name:string,date:string,price:number)=>({name,available:true,gtin:id,
+    confirmed_at:date,prices:{comparison:{unit:'kr/kg',price}}})
+  expect(typicalPrice([
+    row('a','Fläskfilé','2026-12-10',120),row('b','Fläskfilé','2026-12-05',160),
+    row('c','Fläskytterfilé','2026-12-11',100),row('d','Fläskfilé','2026-10-01',90),
+  ],'fläskfilé','kg',155,new Date('2026-12-12')))
+    .toEqual({sek:140,samples:2,confirmed:'2026-12-05T00:00:00.000Z'})
+})

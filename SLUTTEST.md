@@ -2,7 +2,7 @@
 
 Bocka av först när du själv har kontrollerat resultatet. Prova navigering och familjeflöde på Android, iPhone och Chromebook.
 
-Börja i den [isolerade förhandsvisningen](https://pbengtsson74.github.io/matvalet/preview/) med syntetiska data. Använd **Inställningar → Testdata → Återställ förhandsvisningen** för att börja om. Använd två fysiska telefoner och två befintliga konton för kontroll av inloggning, synkronisering, riktig AI och prisdata först i en separat godkänd miljö för v1.0.0.
+Börja i den [isolerade förhandsvisningen](https://pbengtsson74.github.io/matvalet/preview/) med syntetiska data. Använd **Inställningar → Testdata → Återställ förhandsvisningen** för att börja om. Använd två fysiska telefoner och två befintliga konton för kontroll av inloggning, synkronisering, riktig AI och prisdata i en godkänd v1.0.0-miljö. Verklig Primat-data, push, Cron och fysiska enhetstester följs enligt releaseplanen.
 
 ## Installation och familj
 
@@ -60,9 +60,9 @@ De automatiserade testerna verifierar avvisade AI-svar med mockad tjänst och te
 - [ ] Välj **Kopiera produktnamn** och **Öppna Willys Listsök**. Klistra in texten och kontrollera att den har ett unikt produktnamn per rad och att Willys tolkar raderna. Kontrollera också länken till Willys startsida. Välj **Öppna Coop** och sök manuellt efter en vara med hjälp av listan med mängder.
 - [ ] Återgå till Handla och ladda om. Kontrollera att namn, mängder, avbockningar, hemmamarkeringar och egna varor finns kvar efter exporten.
 
-## Verklig Primat-data i separat Supabase Free-projekt
+## Verklig Primat-data vid godkänd produktionsstart
 
-Använd ett nytt testprojekt och syntetiska konton. Läs [Primat-verifieringen](PRIMAT-VERIFIERING.md) för projektinställningar, kvot och kända begränsningar. Den publika förhandsvisningen använder simulerade priser.
+Använd den befintliga serverlagrade nyckeln vid godkänd produktionsstart. För tidigare prov, använd separat testprojekt och syntetiska konton. Läs [Primat-verifieringen](PRIMAT-VERIFIERING.md) för projektinställningar, kvot och kända begränsningar. Den publika förhandsvisningen använder simulerade priser.
 
 - [ ] Kontrollera att nyckeln ger ett autentiserat svar och att butikssökningen, produktlistan och förpackningsfälten följer API-kontraktet. Registrera vilka butiker i Örnsköldsvik som faktiskt bidrar med godkända produkter.
 - [ ] Jämför verkliga enhetspriser med reservpriser för nötfärs, blandfärs, kycklingfilé, fläskfilé, falukorv, potatis, ris, pasta, gul lök, morot, vispgrädde, crème fraîche, mjölk, ost, ägg och krossade tomater. Notera varor utan användbart pris samt produktens bekräftelsedatum.
@@ -87,7 +87,7 @@ Använd ett nytt testprojekt och syntetiska konton. Läs [Primat-verifieringen](
 
 ## Kvarvarande releasekontroller
 
-- [ ] **MAT-017:** Öppna **Byt rätt** i en fastställd matsedel. Ändra manuellt eller välj **Slumpa en annan rätt**. Avbryt en gång och spara en gång. Kontrollera att bara den sparade ändringen påverkar matsedel och handlingslista, samt att rösthistoriken finns kvar. Ange en ingrediensbegränsning innan en ny vecka skapas och granska råvaror, steg och produktmärkning.
+- [ ] **MAT-017:** Öppna **Byt rätt** i en fastställd matsedel. Ändra manuellt eller välj **Slumpa en annan rätt**. Avbryt en gång och spara en gång. Kontrollera att bara den sparade ändringen påverkar matsedel och handlingslista, samt att rösthistoriken finns kvar. I en vecka utan röster, byt ett enskilt förslag, slumpa nya förslag för en dag och spara tillfälliga uteslutningar. Kontrollera att andra dagar och röster bevaras vid dagsbyte och att en dag med röster är låst. Granska råvaror, steg och produktmärkning.
 - [ ] **MAT-003:** Öppna en äldre vecka via **Historik** och expandera **Röstningsdetaljer**. Kontrollera egen röst, vinnare, utfall, utslagsröst och eventuella planeringsuppehåll. Vid saknad äldre uppgift visas ett besked i stället för en härledd historisk vinnare.
 - [ ] **MAT-008:** På fysiska Android, iPhone och Chromebook, logga in i den installerade appen och stäng den helt. Öppna igen, kontrollera inloggningen och prova explicit utloggning. Återöppning, förnyelse, återkallad session och utloggning täcks även av Playwright med mockad Supabase.
-- [ ] **MAT-012:** Slutför den autentiserade Primat-kontrollen enligt avsnittet ovan i separat Free-projekt.
+- [ ] **MAT-012:** Slutför den autentiserade Primat-kontrollen enligt avsnittet ovan vid godkänd produktionsstart.

@@ -436,3 +436,6 @@ dialog::backdrop {background:#14231cb0}
 .shop-row .shop-home {padding:4px 7px;gap:4px;font-size:12px;flex-shrink:0}
 .shop-row .text-button {padding-inline:3px}
 .shop-row.at-home .shop-home {background:var(--soft);color:var(--accent-deep);border-color:var(--accent)}
+.proposal-actions {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.proposal-actions button {min-height:44px}
+.daily>.settings-actions {margin-top:12px}

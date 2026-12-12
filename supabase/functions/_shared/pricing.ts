@@ -1,11 +1,12 @@
 import { canonical, type Ingredient, type Recipe } from './domain.ts'
 
 type Unit = 'kg'|'l'|'st'
-export interface PricePoint { unit: Unit; sek: number; fetched: string; samples: number; area: 'local'|'national' }
+export interface PricePoint { unit: Unit; sek: number; fetched: string; samples: number; area: 'local'|'national'; confirmed?: string }
 export type PriceBook = Record<string,PricePoint>
-export interface RecipePricing { total: number; updated: string|null; fallback: boolean }
+export interface RecipePricing { total: number; updated: string|null; fallback: boolean; confirmed?: string|null; unknownConfirmation?: boolean; areas?: PricePoint['area'][] }
 const base: Record<string,[Unit,number]> = {
   'kycklingfilé':['kg',119], 'nötfärs':['kg',139], 'fläskytterfilé':['kg',103], 'ägg':['st',3.3],
+  'blandfärs':['kg',115], 'fläskfilé':['kg',155], 'vispgrädde':['l',90], 'crème fraîche':['kg',88], 'ost':['kg',105],
   'pasta':['kg',33], 'ris':['kg',45], 'potatis':['kg',18], 'krossade tomater':['kg',32],
   'gul lök':['kg',19], 'vitlök':['st',0.9], 'matlagningsgrädde':['l',65], 'morot':['kg',20],
   'paprika':['st',13], 'broccoli':['kg',56], 'riven ost':['kg',119], 'citron':['st',7],
@@ -17,11 +18,11 @@ const base: Record<string,[Unit,number]> = {
 }
 const aliases: Record<string,string> = {
   kycklingfile:'kycklingfilé', kycklingfiléer:'kycklingfilé', kyckling:'kycklingfilé',
-  fläskfilé:'fläskytterfilé', potatisar:'potatis', tomatkross:'krossade tomater', lökar:'gul lök',
+  fläskfile:'fläskfilé', 'creme fraiche':'crème fraîche', potatisar:'potatis', tomatkross:'krossade tomater', lökar:'gul lök',
   vitlöksklyfta:'vitlök', vitlöksklyftor:'vitlök', morötter:'morot', citroner:'citron',
-  grädde:'matlagningsgrädde', yoghurt:'naturell yoghurt', ost:'riven ost', solrosolja:'rapsolja',
+  grädde:'matlagningsgrädde', yoghurt:'naturell yoghurt', solrosolja:'rapsolja',
 }
-const massByLitre: Record<string,number> = {ris:0.83,vetemjöl:0.60,couscous:0.80,curry:0.43,paprikapulver:0.52,oregano:0.16,salt:1.2}
+const massByLitre: Record<string,number> = {'crème fraîche':1,ris:0.83,vetemjöl:0.60,couscous:0.80,curry:0.43,paprikapulver:0.52,oregano:0.16,salt:1.2}
 const massByPiece: Record<string,number> = {'gul lök':0.12,morot:0.09,potatis:0.10,broccoli:0.25}
 const groups: Record<string,[number,number,number]> = {
   'Frukt och grönt':[39,25,8], 'Kött och chark':[130,110,24], 'Mejeri och ägg':[82,32,5],
@@ -42,7 +43,14 @@ export function priceKey(name:string) {
   return aliases[key]??key
 }
 
-export const priceInputs=Object.entries(base).filter(([name])=>name!=='vatten')
+const common = [
+  'nötfärs','blandfärs','kycklingfilé','fläskfilé','falukorv','potatis','ris','pasta',
+  'gul lök','morot','vispgrädde','crème fraîche','mjölk','ost','ägg','krossade tomater',
+]
+export const priceInputs=[
+  ...common.map(name=>[name,base[name]] as const),
+  ...Object.entries(base).filter(([name])=>name!=='vatten'&&!common.includes(name)),
+]
 
 function toUnit(quantity:number, unit:Unit, target:Unit, name:string): number|null {
   if(unit===target) return quantity
@@ -72,8 +80,14 @@ function ingredientCost(ingredient:Ingredient, book:PriceBook): {sek:number;poin
 }
 export function recipePricing(ingredients:Ingredient[], book:PriceBook={}): RecipePricing {
   const rows=ingredients.map(i=>ingredientCost(i,book))
-  const dates=rows.flatMap(row=>row.point?[row.point.fetched]:[]).sort()
-  return {total:Math.round(rows.reduce((sum,row)=>sum+row.sek,0)*100)/100,updated:dates[0]??null,fallback:rows.some(row=>row.fallback)}
+  const points=rows.flatMap(row=>row.point?[row.point]:[])
+  const dates=points.map(point=>point.fetched).sort()
+  const confirmed=points.flatMap(point=>point.confirmed?[point.confirmed]:[]).sort()
+  return {total:Math.round(rows.reduce((sum,row)=>sum+row.sek,0)*100)/100,
+    updated:dates[0]??null,fallback:rows.some(row=>row.fallback),
+    confirmed:confirmed[0]??null,unknownConfirmation:points.some(point=>!point.confirmed),
+    areas:[...new Set(points.map(point=>point.area))],
+  }
 }
 
 export function priceRecipe(recipe:Recipe, book:PriceBook={}): Recipe {

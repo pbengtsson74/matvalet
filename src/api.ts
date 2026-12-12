@@ -8,7 +8,7 @@ export interface Snapshot {
   me: string; meName: string; admin: boolean; family: string
   settings: Settings; preferences: Preferences; members: {id:string;name:string;done:boolean}[]
   start: string; currentStart: string; weekId: string | null
-  plannedDays?:number[]; pausedDays?:number[]; activeDays?:number[]; pauseDates?:string[]
+  temporaryExclusions?:string[]; plannedDays?:number[]; pausedDays?:number[]; activeDays?:number[]; pauseDates?:string[]
   status: 'waiting'|'generating'|'open'|'ready'|'paused'; source: 'ai'|'reserve'|null; error: string | null; attempts: number
   proposals: Proposal[]; votes: Record<number,string>; results: {day:number;user:string;proposal:string}[]
   meals: (Meal & {original?:string})[]; items: Item[]; history: {start:string;status:string}[]; ratings: Record<string,string>
@@ -19,7 +19,7 @@ export const supabase = url && token ? createClient(url,token,{auth:{persistSess
 export const demo = !supabase
 const dataKey = storagePrefix + '-example-v1'
 interface ExampleWeek {
-  settings: Settings; ballots: Record<string,Record<number,string>>; done: string[]
+  temporaryExclusions?:string[]; settings: Settings; ballots: Record<string,Record<number,string>>; done: string[]
   status: Snapshot['status']; proposals: Proposal[]; meals: Snapshot['meals']; items: Item[]; error: string | null
 }
 interface Example {
@@ -60,7 +60,7 @@ function fillExampleWeek(state:Example,week:ExampleWeek,start:string) {
   const days=exampleDays(state,week,start).activeDays.filter(day=>!week.proposals.some(p=>p.day===day))
   if(!days.length) return
   try {
-    const settings={...week.settings,days}
+    const settings={...week.settings,days,exclude:[...week.settings.exclude,...(week.temporaryExclusions??[])]}
     const lead=start===weekAt(new Date(),state.settings.release)&&!week.proposals.length&&settings.options===3
       ? reserve.slice(0,3).filter(recipe=>fits(recipe,settings,[state.preferences],[])).map(recipe=>priceRecipe(recipe,state.prices)) : []
     const recipes=[...lead,...fallback(settings,[state.preferences],lead.map(recipe=>recipe.name),start,state.prices)]
@@ -236,20 +236,41 @@ export async function command(action: string, data: Record<string,unknown> = {})
   writeExample(state)
   return {}
 }
-export async function generate(manual = false, requested?: string) {
+export interface RecipeChange {day?:number;slot?:number;exclusions?:string[]}
+export async function generate(manual = false, requested?: string, change?:RecipeChange) {
   if(supabase) {
-    const {error}=await supabase.functions.invoke('generate',{body:{manual,requested}})
-    if(error) throw new Error('Matförslagen kunde inte hämtas. Försök igen under Inställningar.')
+    const {data,error}=await supabase.functions.invoke('generate',{body:{manual,requested,change}})
+    if(error) {
+      const problem=error.context instanceof Response?await error.context.json().catch(()=>null):null
+      throw new Error(problem?.error??'Matförslagen kunde inte hämtas. Försök igen under Inställningar.')
+    }
+    if(data?.error) throw new Error(data.error)
     return
   }
   const state=readExample()
   const start=requested?mondayOf(requested):weekAt(new Date(),state.settings.release)
   const week=getExampleWeek(state,start)
-  if(!exampleDays(state,week,start).activeDays.length) return
-  if(Object.values(week.ballots).some(votes=>Object.keys(votes).length)||week.status==='ready') throw new Error('Veckan har redan röster eller en färdig matsedel.')
-  week.settings=state.settings
-  week.proposals=[]
-  fillExampleWeek(state,week,start)
+  const active=exampleDays(state,week,start).activeDays
+  if(!active.length) return
+  const day=change?.day
+  const slot=change?.slot
+  const scoped=day!==undefined
+  if(week.status==='ready'||Object.values(week.ballots).some(votes=>scoped?!!votes[day]:Object.keys(votes).length>0)) {
+    throw new Error(scoped?'Dagens förslag är låsta eftersom någon redan har röstat.':'Veckan har redan röster eller en färdig matsedel.')
+  }
+  if(scoped&&(!active.includes(day)||!week.proposals.some(p=>p.day===day&&(slot===undefined||p.slot===slot)))) throw new Error('Välj ett befintligt förslag på en aktiv dag.')
+  const exclusions=change?.exclusions??week.temporaryExclusions??[]
+  const settings=scoped?week.settings:state.settings
+  const selected=scoped?[day]:active
+  const count=slot===undefined?settings.options:1
+  const kept=scoped?week.proposals.filter(p=>p.day!==day||(slot!==undefined&&p.slot!==slot)):[]
+  const recipes=fallback({...settings,days:selected,options:count,exclude:[...settings.exclude,...exclusions]},
+    [state.preferences],scoped?week.proposals.map(p=>p.recipe.name):[],start,state.prices,scoped&&slot===undefined)
+  week.proposals=[...kept,...selected.flatMap((day,index)=>recipes.slice(index*count,(index+1)*count)
+    .map((recipe,i)=>({id:crypto.randomUUID(),day,slot:slot??i,recipe})))].sort((a,b)=>a.day-b.day||a.slot-b.slot)
+  week.settings=settings
+  week.temporaryExclusions=exclusions
+  week.error=null
   state.weeks[start]=week
   writeExample(state)
 }

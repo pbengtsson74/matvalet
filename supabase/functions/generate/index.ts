@@ -35,7 +35,7 @@ async function publish(claim:Claim) {
     if (claim.useAI) {
       try { recipes = await generateWithAI(claim,{account,token},fetch,prices); source='ai' } catch { /* use the curated collection */ }
     }
-    recipes ??= fallback(claim.settings,claim.prefs,claim.history,claim.start,prices)
+    recipes ??= fallback(claim.settings,claim.prefs,claim.history,claim.start,prices,claim.randomize)
   } catch {
     const message = 'Det finns för få recept som matchar inställningarna. Kontrollera matdagar, tillagningstid och matpreferenser.'
     await service.rpc('mat_publish',{lease_id:claim.lease,origin:'reserve',config:claim.settings,recipes_json:[],failure:message})
@@ -123,11 +123,16 @@ Deno.serve(async request=>{
   }
   const requested=typeof body?.requested==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(body.requested)?body.requested:null
   const args={actor:user.id,manual:body?.manual===true,has_ai:hasAI}
-  const {data,error}=requested
-    ?await service.rpc('mat_claim_for_week',{...args,requested,scheduled:false})
-    :await service.rpc('mat_claim',args)
-  if(error) return reply(403,{error:'Du har inte behörighet att skapa förslag.'})
-  if(!data) return reply(200,{status:'unchanged'})
+  const scoped=body?.change!==undefined
+  if(scoped&&(!requested||!args.manual||!body.change||typeof body.change!=='object')) return reply(400,{error:'Ogiltig receptändring.'})
+  const {data,error}=scoped
+    ?await service.rpc('mat_claim_recipes',{...args,requested,scheduled:false,
+      change_day:body.change.day??null,change_slot:body.change.slot??null,exclusions:body.change.exclusions??null})
+    :requested
+      ?await service.rpc('mat_claim_for_week',{...args,requested,scheduled:false})
+      :await service.rpc('mat_claim',args)
+  if(error) return reply(403,{error:scoped&&error.code==='P0001'?error.message:'Du har inte behörighet att skapa förslag.'})
+  if(!data) return scoped?reply(409,{error:'Recepten kan inte ändras just nu.'}):reply(200,{status:'unchanged'})
   const result=await publish(data as Claim)
   return reply(result.status,result.body)
 })

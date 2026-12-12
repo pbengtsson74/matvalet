@@ -110,9 +110,17 @@ export function validateRecipes(value: unknown, settings: Settings, prefs: Prefe
   }
   return value
 }
-export function fallback(settings: Settings, prefs: Preferences[], history: string[], start: string, prices: PriceBook = {}) {
+export function fallback(settings: Settings, prefs: Preferences[], history: string[], start: string, prices: PriceBook = {}, randomize = false) {
   const offset = Math.floor(Date.parse(start)/604800000)
   const rotated = reserve.map((_,i)=>reserve[(i+offset%reserve.length+reserve.length)%reserve.length])
+  if(randomize) {
+    for(let i=rotated.length-1;i>0;i--) {
+      const other=Math.floor(Math.random()*(i+1))
+      const candidate=rotated[i]
+      rotated[i]=rotated[other]
+      rotated[other]=candidate
+    }
+  }
   const favorites = prefs.flatMap(p=>p.favorites.map(canonical))
   const rated = (recipe:Recipe) => Number(favorites.includes(canonical(recipe.name)))*2 + Number(!settings.budget || priceRecipe(recipe,prices).price<=35)
   const candidates = rotated.filter(r=>fits(r,settings,prefs,history)).sort((a,b)=>rated(b)-rated(a))

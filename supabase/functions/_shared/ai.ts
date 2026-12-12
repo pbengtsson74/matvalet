@@ -8,6 +8,7 @@ export interface Claim {
   settings: Settings
   prefs: Preferences[]
   history: string[]
+  randomize?: boolean
   signals: {name: string; votes: number}[]
   ratings?: {name: string; label: string}[]
   useAI: boolean

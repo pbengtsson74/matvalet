@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+  <title>Skapa nycklar för Matvalet</title>
+  <style>
+    body { font: 16px system-ui; max-width: 38rem; margin: 2rem auto; padding: 1rem; }
+    label { display: block; margin-top: 1rem; }
+    input { display: block; width: 100%; padding: 0.4rem; box-sizing: border-box; }
+    button { font: inherit; padding: 0.5rem; }
+  </style>
+</head>
+<body>
+  <h1>Skapa nycklar för Matvalet</h1>
+  <p>Öppna filen lokalt i Chrome. Nycklarna skapas i webbläsaren utan nätverksanrop. Kopiera värdena direkt till Supabase Secrets och Vault och stäng sedan fliken.</p>
+  <button type="button">Skapa nycklar</button>
+  <p role="status"></p>
+  <label>MATVALET_VAPID_PUBLIC<input id="public" readonly></label>
+  <label>MATVALET_VAPID_PRIVATE<input id="private" type="password" readonly></label>
+  <label>MATVALET_CRON_SECRET och matvalet_schedule_secret<input id="cron" type="password" readonly></label>
+  <script>
+    const button = document.querySelector('button')
+    const status = document.querySelector('[role=status]')
+    const base64url = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+    for (const field of document.querySelectorAll('input')) field.addEventListener('focus',()=>field.select())
+    button.addEventListener('click',async()=>{
+      button.disabled = true
+      try {
+        const pair = await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits'])
+        const publicKey = new Uint8Array(await crypto.subtle.exportKey('raw',pair.publicKey))
+        const privateKey = await crypto.subtle.exportKey('jwk',pair.privateKey)
+        document.querySelector('#public').value = base64url(publicKey)
+        document.querySelector('#private').value = privateKey.d
+        document.querySelector('#cron').value = base64url(crypto.getRandomValues(new Uint8Array(32)))
+        status.textContent = 'Klart. Klicka i respektive fält och kopiera med Ctrl+C.'
+      } catch {
+        button.disabled = false
+        status.textContent = 'Nycklarna kunde inte skapas. Spara filen och öppna den lokalt i Chrome.'
+      }
+    })
+  </script>
+</body>
+</html>

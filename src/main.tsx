@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, CookingPot, History, House, Leaf, ListChecks, LoaderCircle, Plus, Settings as Gear, Settings2, ShoppingBasket, UsersRound, Utensils, X } from 'lucide-react'
-import { command, demo, generate, snapshot, supabase, type CommandResult, type Snapshot } from './api'
+import { command, demo, generate, snapshot, supabase, type CommandResult, type RecipeChange, type Snapshot } from './api'
 import { dateAt, days, groups, isoWeek, mondayOf, scale, units, type Item, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.ts'
 import { fallbackFood, foodImage } from './food'
@@ -136,8 +136,18 @@ type OpenRecipe = (p:Proposal,portions?:number)=>void
 function PriceNote({proposals}: {proposals:Proposal[]}) {
   const sources=proposals.flatMap(p=>p.recipe.pricing?[p.recipe.pricing]:[])
   const date=sources.flatMap(price=>price.updated?[price.updated]:[]).sort()[0]
+  const checked=sources.flatMap(price=>price.confirmed?[price.confirmed]:[]).sort()[0]
+  const areas=new Set(sources.flatMap(price=>price.areas??[]))
   if(!sources.length) return null
-  return <p className="source-note price-source">Råvarukostnad för mängden som används. Kassapris och hela förpackningar kan kosta mer. {date&&<span>{demo?'Simulerade priser':<a href="https://primat.nu/" target="_blank" rel="noreferrer">Prisdata från primat.nu</a>} · {priceIsStale(date)?'Äldre prisunderlag':'Prisunderlag'} {dateFmt.format(new Date(date))}</span>}{sources.some(price=>price.fallback)&&<span>Reservpriser ingår.</span>}</p>
+  return <p className="source-note price-source">Uppskattad kostnad för mängden som används. Hela förpackningar kan kosta mer.
+    {date&&<span>{demo?'Simulerade priser':<a href="https://primat.nu/" target="_blank" rel="noreferrer">Prisdata från Primat</a>}
+      {areas.has('local')&&' · Örnsköldsvik med omnejd'}{areas.has('national')&&' · Nationella priser'} · Äldsta hämtning {dateFmt.format(new Date(date))}
+      {checked&&<> · Äldsta kända prisbekräftelse {dateFmt.format(new Date(checked))}</>}
+      {(priceIsStale(checked??date))&&' · Äldre prisunderlag'}
+      {!checked||sources.some(price=>price.unknownConfirmation)?' · Bekräftelsedatum saknas för delar av underlaget':''}
+    </span>}
+    {sources.some(price=>price.fallback)&&<span>Reservpriser ingår.</span>}
+  </p>
 }
 function ChoiceSummary({state,onEdit,onRecipe,historical=false}: {state:Snapshot;onEdit?:(day:number)=>void;onRecipe:OpenRecipe;historical?:boolean}) {
   const planned=state.plannedDays??state.proposals.map(p=>p.day)
@@ -188,11 +198,13 @@ function ChoiceSummary({state,onEdit,onRecipe,historical=false}: {state:Snapshot
   </section>
 }
 
-function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,home}: {state:Snapshot;busy:boolean;run:Run;onMenu:()=>void;onRecipe:OpenRecipe;onGenerate:()=>void;home:boolean}) {
+function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onChange,home}: {state:Snapshot;busy:boolean;run:Run;onMenu:()=>void;onRecipe:OpenRecipe;onGenerate:()=>void;onChange:(change:RecipeChange)=>Promise<boolean>;home:boolean}) {
   const votingDays=state.activeDays??[...new Set(state.proposals.map(p=>p.day))].sort((a,b)=>a-b)
   const firstDay=Math.max(0,votingDays.findIndex(d=>!state.votes[d]))
   const [step,setStep]=useState(firstDay)
   const [confirming,setConfirming]=useState(false)
+  const [recipeChange,setRecipeChange]=useState<RecipeChange>()
+  const [temporary,setTemporary]=useState((state.temporaryExclusions??[]).join(', '))
   const [editing,setEditing]=useState(false)
   const currentStep=Math.min(step,Math.max(0,votingDays.length-1))
   const day=votingDays[currentStep]
@@ -241,9 +253,16 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,home}: {state:Snaps
               <div className="recipe-copy"><span className="category">{p.recipe.category}</span><h3>{p.recipe.name}</h3><p>{p.recipe.description}</p><div className="meta"><span><Clock3 size={15}/> {p.recipe.minutes} min</span><span><UsersRound size={15}/> {p.recipe.portions} port.</span><span><span className="currency">kr</span> ca {fmt.format(p.recipe.price)} kr/port.</span></div></div>
               <span className="radio">{selected&&<Check size={15}/>}</span>
             </button>
-            <button className="recipe-link" aria-label={'Visa recept för '+p.recipe.name} onClick={()=>onRecipe(p)}>Visa recept <ChevronRight size={15}/></button>
+            <div className="proposal-actions">
+              <button className="recipe-link" aria-label={'Visa recept för '+p.recipe.name} onClick={()=>onRecipe(p)}>Visa recept <ChevronRight size={15}/></button>
+              {state.admin&&canPlan(state.start)&&!preferred&&<button className="text-button" aria-label={'Byt förslag för '+p.recipe.name} disabled={busy} onClick={()=>setRecipeChange({day,slot:p.slot})}>Byt förslag</button>}
+            </div>
           </article>
         })}</div>
+        {state.admin&&canPlan(state.start)&&<div className="settings-actions">
+          <button className="secondary" disabled={busy||!!preferred} onClick={()=>setRecipeChange({day})}>Slumpa nya förslag för dagen</button>
+          <button className="secondary" disabled={busy||completed>0} onClick={()=>{setTemporary((state.temporaryExclusions??[]).join(', '));setRecipeChange({exclusions:[]})}}>Tillfälliga uteslutningar</button>
+        </div>}
       </section>
       <div className="vote-actions"><button className="secondary" disabled={currentStep===0||busy} onClick={()=>goToDay(currentStep-1)}><ChevronLeft size={17}/> Föregående</button>
         {currentStep<votingDays.length-1?<button className="primary" disabled={!preferred||busy} onClick={()=>goToDay(currentStep+1)}>Nästa dag <ArrowRight size={18}/></button>
@@ -251,6 +270,19 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,home}: {state:Snaps
     </>}
     {state.source==='reserve'&&<div className="source-note"><Leaf size={17}/><span><strong>Reservrecept</strong> · Från receptsamlingen i Bengtssons Matval. Kostnaderna är uppskattningar.</span></div>}
     <PriceNote proposals={state.proposals}/>
+    {recipeChange&&<Modal title="Ändra matförslag" close={()=>setRecipeChange(undefined)}>
+      <h2>{recipeChange.exclusions?'Tillfälliga uteslutningar':recipeChange.slot===undefined?'Slumpa dagens förslag':'Byt ett förslag'}</h2>
+      <p>{recipeChange.exclusions?'Gäller bara den här veckan. Alla veckans förslag tas fram med de tillfälliga och permanenta begränsningarna.':'Nya recept väljs inom befintliga begränsningar. Dagen kan ändras fram till den första rösten.'}</p>
+      {recipeChange.exclusions&&<label>Ingredienser att utesluta den här veckan<input value={temporary} onChange={event=>setTemporary(event.target.value)} placeholder="Till exempel paprika, morot"/></label>}
+      <div className="dialog-actions">
+        <button className="secondary" disabled={busy} onClick={()=>setRecipeChange(undefined)}>Avbryt</button>
+        <button className="primary" disabled={busy} onClick={async()=>{
+          const change=recipeChange.exclusions?{exclusions:parseInput(temporary)}:recipeChange
+          setRecipeChange(undefined)
+          await onChange(change)
+        }}>Skapa nya förslag</button>
+      </div>
+    </Modal>}
     {confirming&&<Modal title="Bekräfta dina val" close={()=>setConfirming(false)}><h2>Bekräfta dina val</h2><p>Dina {votingDays.length} val låses när alla har bekräftat.</p>
       <ul className="summary-list">{votingDays.map(d=><li key={d}><strong>{days[d]}</strong> {state.proposals.find(p=>p.id===state.votes[d])?.recipe.name}</li>)}</ul>
       <div className="dialog-actions"><button className="secondary" onClick={()=>setConfirming(false)}>Tillbaka</button><button className="primary" disabled={busy} onClick={async()=>{if(await run('confirm')) {setConfirming(false);setEditing(false)}}}>Bekräfta <Check size={17}/></button></div>
@@ -636,6 +668,12 @@ function App() {
     catch(problem){setError(problem instanceof Error?problem.message:'Veckans förslag kunde inte skapas.')}
     finally{setBusy(false)}
   }
+  async function changeRecipes(change:RecipeChange) {
+    setBusy(true);setError('')
+    try {await generate(true,state?.start,change);await refresh();return true}
+    catch(problem){setError(problem instanceof Error?problem.message:'Det gick inte att ändra förslagen.');return false}
+    finally{setBusy(false)}
+  }
   const openRecipe:OpenRecipe=(p,portions)=>setRecipe({p,portions:portions??p.recipe.portions})
   if (!state && loading) return <div className="startup"><Brand/><LoaderCircle className="spin" aria-label="Laddar Bengtssons Matval"/></div>
   if (!state && error) return <div className="startup"><Brand/><p role="alert">{error}</p><button className="primary" onClick={()=>void refresh()}>Försök igen</button></div>
@@ -658,7 +696,7 @@ function App() {
           ? error?<button className="secondary" onClick={()=>void refresh(target)}>Försök igen</button>:<p role="status">Hämtar veckan …</p>
           : <>
         {view!=='history'&&view!=='settings'&&<WeekNavigation state={state} onWeek={selectWeek}/>}
-        {(view==='vote'||(view==='home'&&state.status!=='ready'))&&<VoteView key={state.start+state.weekId} state={state} home={view==='home'} busy={busy} run={run} onMenu={()=>navigate('home')} onRecipe={openRecipe} onGenerate={()=>void generateNow()}/>}
+        {(view==='vote'||(view==='home'&&state.status!=='ready'))&&<VoteView key={state.start+state.weekId} state={state} home={view==='home'} busy={busy} run={run} onMenu={()=>navigate('home')} onRecipe={openRecipe} onGenerate={()=>void generateNow()} onChange={changeRecipes}/>}
         {(view==='menu'||(view==='home'&&state.status==='ready')||(view==='history'&&!!archive&&archive===state.start))&&<MenuView key={state.start} state={state} busy={busy} run={run} onRecipe={openRecipe} onVote={()=>navigate('vote')} onArchive={view==='history'?()=>{setArchive(undefined);scrollOnNavigate()}:undefined}/>}
         {view==='history'&&(!archive||archive!==state.start)&&<HistoryView state={state} onWeek={d=>{setArchive(d);scrollOnNavigate()}}/>}
         {view==='shop'&&<ShopView state={state} busy={busy} run={run} onMenu={()=>navigate('menu')} notice={setNotice}/>}

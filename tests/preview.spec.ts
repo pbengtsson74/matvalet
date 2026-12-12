@@ -222,3 +222,36 @@ test('simulerar veckans notiser i den isolerade förhandsvisningen',async({page}
   await expect(firstReminder.getByLabel('Tid')).toHaveValue('19:00')
   await expect(firstReminder.getByLabel('Aktiverad')).toBeChecked()
 })
+
+test('byter ett förslag och sedan en hel dag före röstning',async({page})=>{
+  await page.goto(process.env.MATVALET_PREVIEW_URL??'http://127.0.0.1:4174/matvalet/preview/')
+  const names=()=>options(page).evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')))
+  const initial=await names()
+  expect(initial).toHaveLength(3)
+  await page.getByRole('button',{name:/^Byt förslag för/}).first().click()
+  await page.getByRole('dialog',{name:'Ändra matförslag'}).getByRole('button',{name:'Skapa nya förslag'}).click()
+  await expect.poll(names).not.toEqual(initial)
+  const replaced=await names()
+  expect(replaced.slice(1)).toEqual(initial.slice(1))
+  await page.getByRole('button',{name:'Slumpa nya förslag för dagen'}).click()
+  await page.getByRole('dialog',{name:'Ändra matförslag'}).getByRole('button',{name:'Skapa nya förslag'}).click()
+  await expect.poll(async()=>(await names()).filter(name=>replaced.includes(name))).toEqual([])
+  await page.getByRole('button',{name:'Tillfälliga uteslutningar'}).click()
+  const modal=page.getByRole('dialog',{name:'Ändra matförslag'})
+  await modal.getByLabel('Ingredienser att utesluta den här veckan').fill('paprika')
+  await modal.getByRole('button',{name:'Skapa nya förslag'}).click()
+  await expect.poll(async()=>{
+    await page.getByRole('button',{name:'Tillfälliga uteslutningar'}).click()
+    const value=await modal.getByLabel('Ingredienser att utesluta den här veckan').inputValue()
+    await modal.getByRole('button',{name:'Avbryt'}).click()
+    return value
+  }).toBe('paprika')
+  await page.reload()
+  for (let day=0;day<4;day++){
+    await page.getByRole('button',{name:['Måndag','Tisdag','Onsdag','Torsdag'][day],exact:true}).click()
+    expect((await names()).join(' ')).not.toMatch(/paprika/i)
+  }
+  await options(page).first().click()
+  await expect(page.getByRole('button',{name:'Slumpa nya förslag för dagen'})).toBeDisabled()
+  await expect(page.getByRole('button',{name:'Tillfälliga uteslutningar'})).toBeDisabled()
+})
