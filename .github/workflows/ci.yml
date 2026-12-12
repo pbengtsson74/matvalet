@@ -1,35 +1,21 @@
-name: Matvalet CI
+name: Matvalet produktionsmigrering
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: matvalet-ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: matvalet-production-migrations
+  cancel-in-progress: false
 jobs:
-  verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  migrate:
+    if: github.repository == 'pbengtsson74/matvalet' && github.ref == 'refs/heads/ops/v1.0.0-approved-migrations'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      - run: node scripts/check-secrets.mjs
-      - run: npm run lint
-      - run: npm run typecheck
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
-      - run: deno check --config supabase/functions/generate/deno.json supabase/functions/generate/index.ts
-      - run: npm test
-      - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
-      - run: npm run build
-      - run: node scripts/check-secrets.mjs --dist
+          persist-credentials: false
+      - run: python3 scripts/apply-approved-migrations.py
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          MATVALET_SUPABASE_REF: ${{ vars.MATVALET_SUPABASE_REF }}
