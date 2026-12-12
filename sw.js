@@ -1,6 +1,6 @@
 
-const cacheName = "bengtssons-preview-49443570b224b75a";
-const assets = ["./","./index.html","./manifest.webmanifest","./favicon.ico","./apple-touch-icon.png","./icon-192.png","./icon-512.png","./icon-maskable-512.png","./brand-portrait.webp","./brand-thumb.webp","./food/beef.webp","./food/casserole.webp","./food/chicken.webp","./food/pasta.webp","./food/pizza.webp","./food/pork.webp","./food/potato.webp","./food/rice.webp","./food/sausage.webp","./food/soup.webp","./food/stew.webp","./food/vegetable.webp","./assets/index-y4vf45F8.js","./assets/index-Dk4-GUU4.css"].map(path => new URL(path, self.registration.scope).href);
+const cacheName = "bengtssons-preview-71be9ee01bff3d2d";
+const assets = ["./","./index.html","./manifest.webmanifest","./favicon.ico","./apple-touch-icon.png","./icon-192.png","./icon-512.png","./icon-maskable-512.png","./brand-portrait.webp","./brand-thumb.webp","./food/beef.webp","./food/casserole.webp","./food/chicken.webp","./food/pasta.webp","./food/pizza.webp","./food/pork.webp","./food/potato.webp","./food/rice.webp","./food/sausage.webp","./food/soup.webp","./food/stew.webp","./food/vegetable.webp","./assets/index-BOxZ9gGj.js","./assets/index-DhwNmyH-.css"].map(path => new URL(path, self.registration.scope).href);
 const fallbackFood = new URL("./food/vegetable.webp", self.registration.scope).href;
 const foodPath = new URL("./food/", self.registration.scope).href;
 const installIcons = ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png']
