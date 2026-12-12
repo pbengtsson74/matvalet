@@ -10,7 +10,7 @@ import { listsokList, storeList } from './store-export'
 import { Notifications, disconnectPush, dispatchReady, canPlan } from './notifications'
 import { dishGroupOf, planningCatalog, RecipeSelectionError, type SelectionShortage } from '../supabase/functions/_shared/catalog/planner.ts'
 import { allergenReview, sources } from '../supabase/functions/_shared/catalog/catalog.ts'
-import { acceptPreviewInvite, dropPreviewViewer, previewHome, previewInvitation, type InvitationDetails } from './households-preview'
+import { acceptPreviewInvite, dropPreviewViewer, previewHome, previewInvitation, type InvitationDetails, type SystemOverview } from './households-preview'
 import { isPreview, storagePrefix } from './runtime'
 import './style.css'
 
@@ -662,14 +662,95 @@ function SharedPlanning({state}: {state:Snapshot}) {
   </section>
 }
 
+function linkForInvitation(token:string) {
+  const url=new URL('./',location.href)
+  url.hash=new URLSearchParams({invite:token}).toString()
+  return url.href
+}
+
+function InvitationLink({link,notice}: {link:string;notice:(msg:string)=>void}) {
+  return <div className="invite"><label>Engångslänk · Giltig i 72 timmar<input readOnly value={link} onFocus={event=>event.target.select()}/></label>
+    <div className="settings-actions">
+      <button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(link);notice('Inbjudningslänken kopierades.')}catch{notice('Markera och kopiera länken i fältet.')}}}><Copy size={17}/> Kopiera</button>
+      {typeof navigator.share==='function'&&<button className="secondary" onClick={()=>void navigator.share({title:'Inbjudan till Matvalet',url:link}).catch(error=>{if(error?.name!=='AbortError')notice('Dela länken med hjälp av Kopiera.')})}>Dela</button>}
+    </div>
+  </div>
+}
+
+function SystemAdministration({busy,run,notice}: {busy:boolean;run:Run;notice:(msg:string)=>void}) {
+  const [open,setOpen]=useState(false)
+  const [system,setSystem]=useState<SystemOverview>()
+  const [message,setMessage]=useState('')
+  const [email,setEmail]=useState('')
+  const [invite,setInvite]=useState<{id:string;link:string}>()
+  const requestId=useRef(0)
+  async function loadOverview() {
+    const id=++requestId.current
+    try {
+      const result=await command('systemOverview')
+      if(id===requestId.current){setSystem(result.system);setMessage('')}
+    } catch(error) {
+      if(id===requestId.current){setSystem(undefined);setMessage(error instanceof Error?error.message:'Översikten kunde inte hämtas.')}
+    }
+  }
+  useEffect(()=>{
+    if(!open) return
+    const refresh=()=>void loadOverview()
+    refresh()
+    window.addEventListener('focus',refresh)
+    window.addEventListener('storage',refresh)
+    return ()=>{
+      requestId.current++
+      window.removeEventListener('focus',refresh)
+      window.removeEventListener('storage',refresh)
+    }
+  },[open])
+  const active=system?.invitations.filter(row=>row.status==='pending')??[]
+  const earlier=system?.invitations.filter(row=>row.status!=='pending')??[]
+  const statuses={accepted:'Använd',revoked:'Återkallad',expired:'Utgången',pending:'Väntar'}
+  return <section className="settings-card panel" aria-label="Systemadministration">
+    <h2><Gear size={23}/> Systemadministration</h2>
+    <button className="secondary" aria-expanded={open} aria-controls="system-overview" onClick={()=>setOpen(!open)}>{open?'Dölj systemöversikt':'Öppna systemöversikt'}</button>
+    {open&&<div id="system-overview">
+      {message&&<p role="alert">{message}</p>}
+      {!message&&!system&&<p role="status">Hämtar systemöversikten…</p>}
+      {system&&<>
+        <p><strong>{system.households.length} av 10 hushåll</strong> · <strong>{system.activeMembers} av 20 aktiva medlemmar</strong></p>
+        <h3>Registrerade hushåll</h3>
+        <ul className="people">{system.households.map(home=><li key={home.id}>{home.name} · {home.members} {home.members===1?'medlem':'medlemmar'}</li>)}</ul>
+        <h3>Bjud in till nytt hushåll</h3>
+        <form onSubmit={async event=>{
+          event.preventDefault()
+          const result=await run('systemInvite',{email})
+          if(result&&result.inviteId&&result.token){
+            setInvite({id:result.inviteId,link:linkForInvitation(result.token)})
+            setEmail('')
+            await loadOverview()
+          }
+        }}>
+          <label>Mottagarens e-post<input type="email" required value={email} maxLength={254} onChange={event=>setEmail(event.target.value)}/></label>
+          <button className="primary" disabled={busy||system.households.length>=10||system.activeMembers>=20}><Plus size={18}/> Skapa inbjudan till nytt hushåll</button>
+          {system.households.length>=10&&<p>Matvalet har nått gränsen på tio hushåll.</p>}
+        </form>
+        {invite&&active.some(row=>row.id===invite.id)&&<InvitationLink link={invite.link} notice={notice}/>}
+        <h3>Väntande hushållsinbjudningar</h3>
+        {active.length?<ul className="people">{active.map(row=><li key={row.id}><span>{row.email}<br/><small>Giltig till {dateFmt.format(new Date(row.expires))}</small></span>
+          <button className="text-button" disabled={busy} onClick={async()=>{if(await run('systemRevoke',{inviteId:row.id})) await loadOverview()}}>Återkalla</button>
+        </li>)}</ul>:<p>Inga väntande hushållsinbjudningar.</p>}
+        {earlier.length>0&&<details><summary>Tidigare hushållsinbjudningar</summary><ul className="people">
+          {earlier.map(row=><li key={row.id}>{row.email} · {statuses[row.status]}</li>)}
+        </ul></details>}
+      </>}
+    </div>}
+  </section>
+}
+
 function HouseholdSettings({state,busy,run,notice}: {state:Snapshot;busy:boolean;run:Run;notice:(msg:string)=>void}) {
   const [householdName,setHouseholdName]=useState<string>()
   const [email,setEmail]=useState('')
-  const [kind,setKind]=useState<''|'member'|'household'>('')
   const [invite,setInvite]=useState<{id:string;link:string}>()
   const [removing,setRemoving]=useState<Snapshot['members'][number]>()
   const full=state.members.length>=2
-  const selectedKind=full&&kind==='member'?'':kind
   const liveInvite=state.pendingInvites?.some(pending=>pending.id===invite?.id)?invite:undefined
   return <section className="settings-card panel household-settings" aria-label="Hushåll"><h2><UsersRound size={23}/> Hushåll</h2><p>{state.family}</p>
     <h3>Aktiva medlemmar</h3>
@@ -686,30 +767,18 @@ function HouseholdSettings({state,busy,run,notice}: {state:Snapshot;busy:boolean
         <label>Hushållsnamn<input required maxLength={50} value={householdName??state.family} onChange={event=>setHouseholdName(event.target.value)}/></label>
         <button className="secondary" disabled={busy||householdName===undefined||householdName.trim()===state.family}>Spara hushållsnamn</button>
       </form>
-      <h3>Bjud in</h3>
-      {isPreview&&<p>Använd påhittade e-postadresser i förhandsvisningen.</p>}
-      <form onSubmit={async event=>{
+      <h3>Bjud in en medlem</h3>
+      {full?<p>Hushållet är fullt med två aktiva medlemmar.</p>:<form onSubmit={async event=>{
         event.preventDefault()
-        if(!selectedKind) return
-        const result=await run('householdInvite',{email,kind:selectedKind})
+        const result=await run('householdInvite',{email,kind:'member'})
         if(!result||!result.token||!result.inviteId) return
-        const url=new URL('./',location.href)
-        url.hash=new URLSearchParams({invite:result.token}).toString()
-        setInvite({id:result.inviteId,link:url.href})
+        setInvite({id:result.inviteId,link:linkForInvitation(result.token)})
         setEmail('')
       }}>
-        <label>Typ av inbjudan<select required value={selectedKind} onChange={event=>setKind(event.target.value as typeof kind)}>
-          <option value="" disabled>Välj typ av inbjudan</option>
-          <option value="member" disabled={full}>Till det här hushållet</option><option value="household">Till ett eget hushåll</option>
-        </select></label>
-        {full&&<p>Hushållet är fullt med två aktiva medlemmar. Du kan fortfarande välja att bjuda in någon till ett separat hushåll.</p>}
         <label>Mottagarens e-post<input type="email" required value={email} maxLength={254} onChange={event=>setEmail(event.target.value)}/></label>
-        <button className="primary" disabled={busy||!selectedKind}><Plus size={18}/> {selectedKind==='household'?'Skapa inbjudan till nytt hushåll':selectedKind==='member'?'Skapa medlemsinbjudan':'Skapa personlig inbjudan'}</button>
-      </form>
-      {liveInvite&&<div className="invite"><label>Engångslänk · Giltig i 72 timmar<input readOnly value={liveInvite.link} onFocus={event=>event.target.select()}/></label><div className="settings-actions">
-        <button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(liveInvite.link);notice('Inbjudningslänken kopierades.')}catch{notice('Markera och kopiera länken i fältet.')}}}><Copy size={17}/> Kopiera</button>
-        {typeof navigator.share==='function'&&<button className="secondary" onClick={()=>void navigator.share({title:'Inbjudan till Matvalet',url:liveInvite.link}).catch(error=>{if(error?.name!=='AbortError')notice('Dela länken med hjälp av Kopiera.')})}>Dela</button>}
-      </div></div>}
+        <button className="primary" disabled={busy}><Plus size={18}/> Skapa medlemsinbjudan</button>
+      </form>}
+      {liveInvite&&<InvitationLink link={liveInvite.link} notice={notice}/>}
       <h3>Väntande inbjudningar</h3>
       {state.pendingInvites?.length?<ul className="people">{state.pendingInvites.map(pending=><li key={pending.id}>
         <span><strong>{pending.email}</strong><br/><small>{pending.kind==='member'?'Medlem':'Eget hushåll'} · Giltig till {dateFmt.format(new Date(pending.expires))}</small></span>
@@ -806,6 +875,7 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
         <button className="primary" disabled={busy}>Spara gemensamma inställningar</button>
       </form>
     </section>:<SharedPlanning state={state}/>}
+    {state.systemAdmin&&<SystemAdministration busy={busy} run={run} notice={notice}/>}
     {state.mealPreferences&&<MealPreferenceSettings saved={state.mealPreferences} admin={state.admin} busy={busy} run={run} notice={notice}/>}
     <section className="settings-card panel"><h2><Settings2 size={23}/> Utseende</h2><label>Tema<select value={theme} onChange={e=>setTheme(e.target.value as Theme)}><option value="system">Följ systemet</option><option value="light">Ljust</option><option value="dark">Mörkt</option></select></label></section>
     {state.admin&&<section className="settings-card panel"><h2><CalendarDays size={23}/> Veckans röstning</h2>

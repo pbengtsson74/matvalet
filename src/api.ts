@@ -1,5 +1,5 @@
 import { acceptsOffers, assertMeals, availableOffers, defaultMealPreferences, mealDate, ownerMealPreferences, validMealPreferences, type MealPreferences, type MealPlanLimits } from '../supabase/functions/_shared/catalog/meal-preferences.ts'
-import { previewHome, previewIsAdmin, previewViewerActive, previewPendingInvites, previewHouseholdCommand, type PendingInvite, type InvitationDetails } from './households-preview'
+import { previewHome, previewIsAdmin, previewIsSystemAdmin, previewSystemCommand, type SystemOverview, previewViewerActive, previewPendingInvites, previewHouseholdCommand, type PendingInvite, type InvitationDetails } from './households-preview'
 import { createClient } from '@supabase/supabase-js'
 import { isPreview, scheduleKey, householdSuffix, previewHousehold, storagePrefix } from './runtime'
 import { dateAt, decide, defaults, emptyPreferences, groceries, mondayOf, weekAt, type Ingredient, type Item, type Meal, type Preferences, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
@@ -12,7 +12,7 @@ import { fallback, fits, reserve } from '../supabase/functions/_shared/recipes.t
 export interface Snapshot {
   shortage?:SelectionShortage
   mealPreferences?:MealPreferences
-  pendingInvites?:PendingInvite[]; householdId?:string
+  pendingInvites?:PendingInvite[]; householdId?:string; systemAdmin?:boolean
   favorites?:Proposal[]; favoriteMember?:string; unmatchedHistory?:string[]
   canPlan?:boolean; archived?:boolean; replanning?:boolean; archivedPlans?:{id:string;savedAt:string}[]
   me: string; meName: string; admin: boolean; family: string
@@ -47,7 +47,7 @@ interface Example {
   mealPreferences?:MealPreferences
   ratings: Record<string,string>; name: string; pauses: string[]; prices?: PriceBook; favorites?:Record<string,string[]>; guestPreferences?:Preferences
 }
-export interface CommandResult {invitation?:InvitationDetails; token?:string; inviteId?:string; changed?:number; firstChanged?:string|null; lockedWeeks?:string[]}
+export interface CommandResult {system?:SystemOverview; invitation?:InvitationDetails; token?:string; inviteId?:string; changed?:number; firstChanged?:string|null; lockedWeeks?:string[]}
 
 const dayKey = (start:string,offset:number) => dateAt(start,offset).toISOString().slice(0,10)
 const emptyExample = ():Example => ({settings:defaults,preferences:emptyPreferences,weeks:{},next:0,ratings:{},name:'Du',pauses:[]})
@@ -281,7 +281,7 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
     shortage:week.shortage,meals:week.meals,items:week.items,
     archivedPlans:week.archivedPlans?.map(({id,savedAt})=>({id,savedAt})),settings:state.settings,ratings:state.ratings,preferences:favoriteMember==='guest'?(state.guestPreferences??emptyPreferences):state.preferences,
     pauseDates:state.pauses,start,currentStart,weekId:'example-'+start,family:home?.name??'Min familj',householdId:isPreview?'preview-'+previewHousehold:undefined,
-    me:member==='guest'?(home?.guest?.id??'guest'):adminId,meName:member==='guest'?(home?.guest?.name??'Familjemedlem'):state.name,admin:member==='you',pendingInvites:isPreview&&member==='you'?previewPendingInvites():undefined,source:isPreview?'catalog':'reserve',attempts:0,
+    me:member==='guest'?(home?.guest?.id??'guest'):adminId,meName:member==='guest'?(home?.guest?.name??'Familjemedlem'):state.name,admin:member==='you',systemAdmin:isPreview&&previewIsSystemAdmin(),pendingInvites:isPreview&&member==='you'?previewPendingInvites():undefined,source:isPreview?'catalog':'reserve',attempts:0,
     ...(isPreview?{favorites,favoriteMember,unmatchedHistory:exampleHistory(state,start,true).unmatched}:{}),
     status:!plan.activeDays.length?'paused':week.status!=='ready'&&
       (isPreview?plan.activeDays.some(day=>!available.some(p=>p.day===day)):!!week.error)?'waiting':week.status,
@@ -336,6 +336,7 @@ export async function command(action: string, data: Record<string,unknown> = {})
     if (error) throw new Error(error.code==='P0001'?error.message:'Ändringen kunde inte sparas. Försök igen.')
     return result
   }
+  if(isPreview&&['systemOverview','systemInvite','systemRevoke'].includes(action)) return previewSystemCommand(action,data)
   return withExampleLock(async()=>{
     if(isPreview&&!previewViewerActive()) throw new Error('Ditt medlemskap är inte längre aktivt.')
     if(isPreview&&['householdInvite','revokeHouseholdInvite','removeHouseholdMember','renameHousehold'].includes(action)) {
