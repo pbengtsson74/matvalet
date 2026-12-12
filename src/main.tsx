@@ -782,6 +782,7 @@ function App() {
   const target=view==='history'?archive:requested
   const targetRef=useRef(target)
   const [loadedTarget,setLoadedTarget]=useState<string>()
+  const [previewInvite,setPreviewInvite]=useState(()=>isPreview?invitationCode(location.hash):undefined)
   const [notice,setNotice]=useState('')
   const [error,setError]=useState('')
   const [shortage,setShortage]=useState<SelectionShortage>()
@@ -855,6 +856,7 @@ function App() {
   },[notice])
   useEffect(()=>{
     const onHash=()=>{
+      if(isPreview) setPreviewInvite(invitationCode(location.hash))
       const next=location.hash.slice(1)
       if(validView(next)){setView(next);setRequested(readWeekParameter());setArchive(undefined);setRevision(undefined);setRecipe(undefined);scrollOnNavigate()}
     }
@@ -939,8 +941,7 @@ function App() {
     catch(problem){setError(problem instanceof Error?problem.message:'Den tidigare planeringen kunde inte hämtas.')}
   }
   const openRecipe:OpenRecipe=(p,portions)=>setRecipe({p,portions:portions??p.recipe.portions})
-  const previewInvite=isPreview?invitationCode(location.hash):undefined
-  if(previewInvite) return <PreviewInvite token={previewInvite}/>
+  if(previewInvite) return <PreviewInvite key={previewInvite} token={previewInvite}/>
   if (!state && loading) return <div className="startup"><Brand/><LoaderCircle className="spin" aria-label="Laddar Matvalet"/></div>
   if (!state && error) return <div className="startup"><Brand/><p role="alert">{error}</p><button className="primary" onClick={()=>void refresh()}>Försök igen</button></div>
   if(!state&&isPreview) return <main className="startup"><Brand/><p>Du har inget aktivt medlemskap i det här testhushållet.</p><a className="secondary" href="./" onClick={dropPreviewViewer}>Öppna det förberedda testhushållet</a></main>
