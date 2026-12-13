@@ -1,6 +1,6 @@
 import { acceptsOffers, allowsMeal, datedOffers, mealDate, type MealPlanLimits } from './meal-preferences.ts'
 import { canonical, type Preferences, type Proposal, type Recipe, type Settings } from '../domain.ts'
-import { fits, reserve } from '../recipes.ts'
+import { reserve } from '../recipes.ts'
 import { expandedRecipes } from './expanded-recipes.ts'
 import { approvedRecipes, catalog, pilotRecipe, restrictionMatches, type CatalogEntry } from './catalog.ts'
 
@@ -67,7 +67,7 @@ function ingredientCompatible(entries:CatalogEntry[],settings:Settings,preferenc
   const portions=Math.max(1,settings.dinner+settings.boxes)
   return approvedRecipes(entries).filter(entry=>!restrictionMatches(entry,limits).length).map(entry=>({
     ...pilotRecipe(entry,portions),dishGroup:entry.dishGroup,catalogId:entry.id,catalogVersion:entry.version,
-  })).filter(recipe=>fits(recipe,{...settings,minutes:Infinity},preferences,[]))
+  }))
 }
 
 const withinTime=(recipe:Recipe,settings:Settings)=>recipe.minutes<=settings.minutes
@@ -99,6 +99,12 @@ export function planRecipes({
   entries?:CatalogEntry[];settings:Settings;preferences:Preferences[];history:Set<string>;favorites:Set<string>;slots:Slot[]
   kept?:Proposal[];replaced?:Proposal[];limits?:MealPlanLimits;random?:()=>number
 }) {
+  const currentRestrictions=[...settings.exclude,...preferences.flatMap(p=>[...p.avoid,...p.allergies])]
+  if(kept.some(({recipe})=>{
+    const entry=entries.find(candidate=>candidate.id===recipe.catalogId&&candidate.version===recipe.catalogVersion)
+    return entry?restrictionMatches(entry,currentRestrictions).length>0
+      :!!recipe.catalogId&&currentRestrictions.some(limit=>canonical(limit).length>0)
+  })) throw new Error('Befintliga förslag omfattas av aktuella uteslutningar. Generera om hela veckan.')
   const keptGroups=kept.map(p=>dishGroupOf(p.recipe))
   if(keptGroups.some(group=>group===undefined)||new Set(keptGroups).size!==keptGroups.length) {
     throw new Error('Befintliga förslag saknar unika, granskade rättgrupper. Försök med Slumpa alla när veckan är öppen för ändring.')

@@ -1,5 +1,6 @@
 import { canonical, categories, groups, scale, units, type Ingredient, type Recipe } from '../domain.ts'
-import { hasInternalPrice, normalizeQuantity, priceKey, recipePricing } from '../pricing.ts'
+import { hasInternalPrice, normalizeQuantity, priceAliases, priceKey, recipePricing } from '../pricing.ts'
+import { recipeRestrictionText, recipeTextRestrictionKeys, type RestrictionRecipe } from '../recipes.ts'
 import own from './own-recipes.json' with { type: 'json' }
 
 const ownLicense = 'Matvalets egen reservsamling. Godkänd för Matvalets interna pilot.'
@@ -144,28 +145,40 @@ export function approvedRecipes(entries:CatalogEntry[]) {
   return [...latest.values()].filter(entry=>entry.status==='approved'&&!validateEntry(entry).length)
 }
 
-export function restrictionKeys(ingredients:Ingredient[],category:string) {
-  const review=allergenReview(ingredients)
-  const names=[...ingredients.map(i=>priceKey(i.name)),...review.contains,...review.verify]
-  if(names.some(name=>/bönor|kikärter|linser|ärtor|jordnöt|soja|tofu/.test(name))) names.push('baljväxter')
-  if(names.some(name=>/bönor|kikärter|soja|tofu/.test(name))) names.push('bönor')
-  if(names.includes('jordnötter')) names.push('nötter')
-  if(category==='Fisk') names.push('fisk')
-  if(category==='Skaldjur') names.push('skaldjur')
-  return [...new Set(names)]
+// A bean exclusion preserves the conservative treatment of soy, chickpeas and
+// their derivatives at finalization. Peas, lentils and peanuts are legumes too.
+export const restrictionPolicyVersion=1
+export const strictAliases:Record<string,string> = {
+  ...priceAliases,
+  laktos:'mjölk',mjölkprotein:'mjölk',mjölkprodukter:'mjölk',komjölk:'mjölk',laktosintolerans:'mjölk',
+  celiaki:'gluten',glutenintolerans:'gluten',sojaallergi:'soja',jordnötsallergi:'jordnötter',jordnöt:'jordnötter',
+  skaldjursallergi:'skaldjur',svaveldioxid:'sulfiter',sulfit:'sulfiter',nötallergi:'nötter',trädnötter:'nötter',
+}
+
+export function classifyRestrictions(recipe:RestrictionRecipe) {
+  const review=allergenReview(recipe.ingredients)
+  const text=recipeRestrictionText(recipe)
+  const keys=new Set([...recipe.ingredients.map(i=>priceKey(i.name)),...review.contains,...review.verify,...recipeTextRestrictionKeys(text)])
+  if([...keys].some(key=>/bönor|kikärter|soja|tofu/.test(key))) keys.add('bönor')
+  if([...keys].some(key=>/bönor|kikärter|linser|ärtor|jordnöt|soja|tofu/.test(key))) keys.add('baljväxter')
+  if(keys.has('jordnötter')) keys.add('nötter')
+  if(recipe.category==='Fisk') keys.add('fisk')
+  if(recipe.category==='Skaldjur') keys.add('skaldjur')
+  return {keys:[...keys].sort(),text,reviewed:recipe.ingredients.length>0&&review.unknown.length===0}
+}
+
+export function strictTerm(value:string) {
+  const term=canonical(value).replace(/^(?:allergi mot |intolerans mot )/,'')
+  return Object.hasOwn(strictAliases,term)?strictAliases[term]:term.replace(/allergi$/,'')
 }
 
 export function restrictionMatches(entry:CatalogEntry, exclusions:string[]) {
-  const review=allergenReview(entry.recipe.ingredients)
-  const names=[...entry.recipe.ingredients.map(i=>priceKey(i.name)),...review.contains,...review.verify]
-  const aliases:Record<string,string>={
-    laktos:'mjölk',mjölkprotein:'mjölk',mjölkprodukter:'mjölk',komjölk:'mjölk',laktosintolerans:'mjölk',
-    celiaki:'gluten',glutenintolerans:'gluten',sojaallergi:'soja',jordnötsallergi:'jordnötter',
-    skaldjursallergi:'skaldjur',svaveldioxid:'sulfiter',sulfit:'sulfiter',
-  }
-  const legumes=/bönor|kikärter|linser|ärtor|jordnöt|soja|tofu/
-  return exclusions.map(value=>canonical(value)).filter(Boolean).filter(value=>
-    value==='baljväxter'?names.some(name=>legumes.test(name)):names.includes(aliases[value]??priceKey(value)))
+  const {keys,text,reviewed}=classifyRestrictions(entry.recipe)
+  const words=text.split(/[^\p{L}\p{M}]+/u)
+  return exclusions.map(canonical).filter(Boolean).filter(value=>{
+    const term=strictTerm(value)
+    return term&&(!reviewed||keys.includes(term)||words.some(word=>word.startsWith(term))||(term.includes(' ')&&text.includes(term)))
+  })
 }
 
 export function pilotRecipe(entry:CatalogEntry, portions:number) {

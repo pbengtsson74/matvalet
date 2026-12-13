@@ -40,7 +40,7 @@ const catalogBase: Record<string,[Unit,number]> = {
   'tomat':['kg',47],'torkade aprikoser':['kg',140],'torskfilé':['kg',165],'vinäger':['l',57],
   'vita bönor':['kg',52],'zucchini':['kg',42],'äpple':['kg',31],
 }
-const aliases: Record<string,string> = {
+export const priceAliases: Record<string,string> = {
   kycklingfile:'kycklingfilé', kycklingfiléer:'kycklingfilé', kyckling:'kycklingfilé',
   fläskfile:'fläskfilé', 'creme fraiche':'crème fraîche', potatisar:'potatis', tomatkross:'krossade tomater', lökar:'gul lök',
   vitlöksklyfta:'vitlök', vitlöksklyftor:'vitlök', morötter:'morot', citroner:'citron',
@@ -64,7 +64,7 @@ export function normalizeQuantity(amount:number, unit:string): [number,Unit]|nul
 
 export function priceKey(name:string) {
   const key=canonical(name)
-  return aliases[key]??key
+  return priceAliases[key]??key
 }
 
 const common = [

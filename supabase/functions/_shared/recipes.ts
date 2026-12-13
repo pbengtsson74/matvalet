@@ -76,9 +76,19 @@ const restrictionAliases: Record<string,string> = {
   mjölkprotein:'mjölk', komjölk:'mjölk', laktosintolerans:'laktos', glutenintolerans:'gluten',
   celiaki:'gluten', nötallergi:'nötter', trädnötter:'nötter', jordnöt:'jordnötter', sojaallergi:'soja',
 }
+export type RestrictionRecipe = Pick<Recipe,'name'|'description'|'category'|'ingredients'|'tags'|'steps'>
+
+export function recipeRestrictionText(recipe:RestrictionRecipe) {
+  return canonical([recipe.name,recipe.description,recipe.category,...recipe.ingredients.map(i=>i.name),...recipe.tags,...recipe.steps].join(' '))
+}
+
+export function recipeTextRestrictionKeys(text:string) {
+  return Object.entries(matches).filter(([,rule])=>rule.test(text)).map(([key])=>key)
+}
+
 export function fits(recipe: Recipe, settings: Settings, preferences: Preferences[], history: string[]) {
   const name = canonical(recipe.name)
-  const text = canonical([recipe.name,recipe.description,recipe.category,...recipe.ingredients.map(i=>i.name),...recipe.tags,...recipe.steps].join(' '))
+  const text = recipeRestrictionText(recipe)
   const excluded = [...settings.exclude,...preferences.flatMap(p=>[...p.avoid,...p.allergies])]
   return recipe.minutes<=settings.minutes
     && !history.map(canonical).includes(name)

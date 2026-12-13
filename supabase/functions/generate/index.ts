@@ -1,4 +1,4 @@
-import { restrictionKeys } from '../_shared/catalog/catalog.ts'
+import { classifyRestrictions } from '../_shared/catalog/catalog.ts'
 import { dishGroupOf, finalizedGroups, planRecipes, RecipeSelectionError } from '../_shared/catalog/planner.ts'
 import { noticeMessage } from '../_shared/schedule.ts'
 import type { Recipe } from '../_shared/domain.ts'
@@ -43,7 +43,7 @@ async function publish(claim:Claim) {
       const slots=claim.settings.days.flatMap(day=>Array.from({length:claim.settings.options},(_,slot)=>({day,slot})))
       recipes=planRecipes({settings:claim.settings,preferences:claim.prefs,history,favorites,
         slots,kept:claim.catalogKept,limits:claim.mealLimits}).map(({recipe})=>({
-        ...recipe,allergenKeys:restrictionKeys(recipe.ingredients,recipe.category),
+        ...recipe,allergenKeys:classifyRestrictions(recipe).keys,
       }))
     } else if (claim.useAI) {
       try { recipes = await generateWithAI(claim,{account,token},fetch,prices); source='ai' } catch { /* use the curated collection */ }

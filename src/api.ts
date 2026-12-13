@@ -123,8 +123,9 @@ function matchesRestrictions(state:Example,week:ExampleWeek,recipe:Proposal['rec
     ...householdPreferences(state).flatMap(preference=>[...preference.avoid,...preference.allergies])]
     .map(limit=>limit.toLocaleLowerCase('sv').trim().replace(/^(?:allergi mot |intolerans mot )/,''))
   const entry=planningCatalog.find(candidate=>candidate.id===recipe.catalogId&&candidate.version===recipe.catalogVersion)
-  return (!entry||!restrictionMatches(entry,limits).length)
-    &&fits(recipe,{...state.settings,exclude:limits,minutes:Infinity},[],[])
+  if(entry) return !restrictionMatches(entry,limits).length
+  if(recipe.catalogId) return !limits.some(Boolean)
+  return fits(recipe,{...state.settings,exclude:limits,minutes:Infinity},[],[])
 }
 
 function visibleOffers(state:Example,week:ExampleWeek,start:string) {
