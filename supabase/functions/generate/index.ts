@@ -9,18 +9,19 @@ import { corsHeaders } from '@supabase/supabase-js/cors'
 import { fallback } from '../_shared/recipes.ts'
 import { generateWithAI, type Claim } from '../_shared/ai.ts'
 
-const allowedOrigin = Deno.env.get('MATVALET_ORIGIN')
 const url = Deno.env.get('SUPABASE_URL')!
+const stagingCatalogOnly = new URL(url).hostname === 'xwuuwqkiqlntxjepmawg.supabase.co'
+const allowedOrigin = stagingCatalogOnly ? 'https://pbengtsson74.github.io' : Deno.env.get('MATVALET_ORIGIN')
 const service = createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false}})
 const account = Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? ''
 const token = Deno.env.get('CLOUDFLARE_AI_TOKEN') ?? ''
-const primat = Deno.env.get('MATVALET_PRIMAT_ENABLED')==='true' ? Deno.env.get('PRIMAT_API_KEY')??'' : ''
+const primat = !stagingCatalogOnly && Deno.env.get('MATVALET_PRIMAT_ENABLED')==='true' ? Deno.env.get('PRIMAT_API_KEY')??'' : ''
 
 const cronSecret = Deno.env.get('MATVALET_CRON_SECRET') ?? ''
 const vapidPublic = Deno.env.get('MATVALET_VAPID_PUBLIC') ?? ''
 const vapidPrivate = Deno.env.get('MATVALET_VAPID_PRIVATE') ?? ''
 const vapidSubject = Deno.env.get('MATVALET_VAPID_SUBJECT') ?? ''
-const hasAI = /^[a-f0-9]{32}$/i.test(account)&&!!token
+const hasAI = !stagingCatalogOnly && /^[a-f0-9]{32}$/i.test(account)&&!!token
 
 async function publish(claim:Claim) {
   const priceRefresh=primat&&!claim.mealLimits?(await service.rpc('mat_claim_price_refresh',{enabled:true})).data:null
@@ -34,6 +35,7 @@ async function publish(claim:Claim) {
   let source = 'reserve'
   let recipes:Recipe[]|undefined
   try {
+    if(stagingCatalogOnly&&!claim.mealLimits) throw new Error('Katalogens planeringsregler saknas.')
     if(claim.mealLimits){
       const history=finalizedGroups(claim.catalogHistory??[]).groups
       const favorites=new Set((claim.ratings??[]).filter(entry=>entry.label==='favorite')
