@@ -1,13 +1,12 @@
 {
   "origin": "https://pbengtsson74.github.io/matvalet/",
-  "revision": "ac3dd8fbe69090ea226147ef43e9f6b89c44b4fe",
+  "revision": "9e70ea34c5abda96960e7f0bcb8eb8c80a22c7b9",
   "files": {
-    "apple-touch-icon.png": "8f8573eea952e52a70ce393986aea09514f4807e38bf1e66403ef4158f891604",
-    "assets/index-Bah9dzfk.js": "930b1bdf524ff684716798b45d7afca66e72f40e169208242c62f08e3e29a1fc",
-    "assets/index-DE0Ah07W.css": "8ca485c849f3be6480b06e22a21926b499a71e266222272d9ed160a755f793ff",
-    "brand-portrait.webp": "31d2e44b826a85395902bf82ea49cf64e14b2881ce316908a4d43fae6161dc75",
-    "brand-thumb.webp": "06bcb78ec21f0d23c6f17db7b905d36f32ade71fe0d5b79219a746f6efd2088a",
-    "favicon.ico": "20e426dafb5181bd61654a66cdb8bb258584540ae124476d5c6bb8f282bded1a",
+    "apple-touch-icon.png": "e4ec28ca6cfe66ea26e2a50064ac68ad61abab764fb4cc14cc1f66c29154b5e3",
+    "assets/index-CgFIAtUL.js": "d2806301983938ce0d480308498308d91f305463cd1ffea10571c10acf0b889a",
+    "assets/index-fgb6btvA.css": "0d521fc8192b71233dfbd7ec161929a173445382390aa5c27c4a8953982c4cd0",
+    "brand-mark.svg": "ae22ecee10d351109eea7804d61428f65bf6f2782bef1ab8e82a0c337accf0c4",
+    "favicon.ico": "ad1e75cbb2046fc38bc1351ef86937dd209b414a84bff497e7cece24a866d44f",
     "food/beef.webp": "c83fb400d3d7b28c236d49724e20911a5de3d7258bea6c08d1113c3d7cdb9a5a",
     "food/casserole.webp": "526f412fbcd7a68b54e04196a5de61a39394684f6f2af6ba4f3fe1a230c7f67f",
     "food/chicken.webp": "9e5d64280e12c0191c9f23615767d515e7b7817f372564808bc514cb6d6cfb1d",
@@ -20,11 +19,11 @@
     "food/soup.webp": "d2772bb622f78700d61438998fa84aa063baca5302a5d08d30b27c8182e846e2",
     "food/stew.webp": "f8dfe7a94c75796767f5c87b714674b77e5238dca4ef144ec5ddad5e7aad36cd",
     "food/vegetable.webp": "cf42af892718fbbbe44941c2190a45c491a0e766b72f813b050dd59e77fadb53",
-    "icon-192.png": "38162179ab14b71763a2ee0fe1ca8aa52f278e829bc6977a1f29b260522e5694",
-    "icon-512.png": "35a01897407186c5146ba393c28af3185237226c4a79fabaf91de1cb1037caa8",
-    "icon-maskable-512.png": "975570dd63c1b3293d4fbc93d2d2acf67f7d107926941da530308d23ce556e1e",
-    "index.html": "de729eef7d0063db46d71079953c1095b90675130f7e9aec68195e0e2fdd707b",
-    "manifest.webmanifest": "6cc764a3317399ef4b0d354de2f86e5fff5de02313115f4116ae6b0b10f92f44",
-    "sw.js": "0e1fe2b5f0a9e783b1f453e719ca4b2824429b76c745da11cdb96262050ccff0"
+    "icon-192.png": "40a0707c148b91b0af1351e49608a5c8fff712135f6eb9113718018c66db6e00",
+    "icon-512.png": "96b3849e4e93143baa3c31ac7d1106d6270f3ec906c215efcda61a9e131573dd",
+    "icon-maskable-512.png": "13a6e83ebe4b2e907f5238e6cf9138dbfb8100350ffe3de7d259b392f22a15d2",
+    "index.html": "a47ba028a464fad4473981ee57a58448df148d801f8e05403cadecf845258f4d",
+    "manifest.webmanifest": "76ab7823e7afac86b1e979b2d1586dbd2f996a88a8f002ea1e25d41058c9d05e",
+    "sw.js": "fc0080e8e4c27f47e818072ba89db4ce3a210227b5ddc6aab3424c72915df024"
   }
 }
