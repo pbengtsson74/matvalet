@@ -2,10 +2,11 @@ import { createClient } from '@supabase/supabase-js'
 import { corsHeaders } from '@supabase/supabase-js/cors'
 
 const project = new URL(Deno.env.get('SUPABASE_URL')!)
-const app = {
+const appByProject: Readonly<Record<string, string | undefined>> = {
   'xwuuwqkiqlntxjepmawg.supabase.co': 'https://pbengtsson74.github.io/matvalet/staging/',
   'dazdyggyimbwgibmdjio.supabase.co': 'https://pbengtsson74.github.io/matvalet/',
-}[project.hostname]
+}
+const app = appByProject[project.hostname]
 if (!app) throw new Error('Unsupported Matvalet project')
 const origin = new URL(app).origin
 const service = createClient(project.href, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
