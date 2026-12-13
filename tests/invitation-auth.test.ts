@@ -19,7 +19,6 @@ const enroll = (email: string, token: string | undefined, family = 'Andra hushå
 
 beforeAll(async () => {
   db = await makeDb()
-  await db.exec("alter table auth.users add column raw_app_meta_data jsonb not null default '{}'")
   owner = await newUser(db, 'owner@example.test')
   await rpc(db, owner, 'create', { name: 'Ägare', family: 'Första hushållet' })
   const directory = new URL('../supabase/staged/', import.meta.url)
