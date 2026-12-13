@@ -28,6 +28,7 @@ jobs:
         with:
           deno-version: v2.x
       - run: deno check --config supabase/functions/generate/deno.json supabase/functions/generate/index.ts
+      - run: deno check --config supabase/functions/invitation/deno.json supabase/functions/invitation/index.ts
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e

@@ -2,7 +2,7 @@ import { categoryLabels, frequencies, type MealPreferences } from '../supabase/f
 import React, { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, ArrowRight, Bell, BookOpen, RefreshCw, CalendarDays, Coins, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, CookingPot, Heart, History, House, Leaf, ListChecks, LoaderCircle, Plus, Settings as Gear, Settings2, ShoppingBasket, UsersRound, Utensils, X } from 'lucide-react'
-import { archivedPlan, command, demo, generate, proposalVersion, snapshot, supabase, type CommandResult, type RecipeChange, type Snapshot } from './api'
+import { authReturn, archivedPlan, command, demo, generate, proposalVersion, snapshot, supabase, type CommandResult, type RecipeChange, type Snapshot } from './api'
 import { dateAt, days, groups, isoWeek, mondayOf, scale, units, type Item, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.ts'
 import { fallbackFood, foodImage } from './food'
@@ -25,10 +25,10 @@ const parseInput = (text:string) => text.split(/[,\n]+/).map(x=>x.trim()).filter
 const lower = (s:string) => s.charAt(0).toLowerCase()+s.slice(1)
 const themeModes = ['system','light','dark'] as const
 type Theme = typeof themeModes[number]
-const stagingPasswordLink = isStaging && ['invite','recovery'].includes(new URLSearchParams(location.hash.slice(1)).get('type')??'')
 const legacyOnboarding=import.meta.env.DEV&&import.meta.env.VITE_OPEN_SIGNUP==='true'
 const invitationCode=(value:string)=>value.trim().match(/(?:^|[#&]invite=)([a-f0-9]{48})(?:&|$)/i)?.[1]?.toLowerCase()
 const inviteKey = storagePrefix + '-invite'
+const passwordPendingKey = storagePrefix + '-password-pending'
 const themeKey = storagePrefix + '-theme'
 
 function BrandMark() {
@@ -64,7 +64,7 @@ function ShortageMessage({shortage,hasPrevious,hasMenu}: {shortage:SelectionShor
     {hasPrevious&&<p>{hasMenu?'Din tidigare matsedel finns kvar.':'Dina tidigare matförslag finns kvar.'}</p>}
   </>
 }
-function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
+function Auth({signedIn,reload,choosePassword=false,onPasswordSaved}: {signedIn:boolean;reload:()=>Promise<void>;choosePassword?:boolean;onPasswordSaved?:()=>void}) {
   const invitation = invitationCode(location.hash)?location.hash:sessionStorage.getItem(inviteKey)??''
   const [mode,setMode]=useState(invitation?'join':'create')
   const [details,setDetails]=useState<{code:string;invite:InvitationDetails}>()
@@ -76,7 +76,8 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
   const [busy,setBusy]=useState(false)
   const [password,setPassword]=useState('')
   const [register,setRegister]=useState(false)
-  const [initialPassword,setInitialPassword]=useState(stagingPasswordLink)
+  const [initialPassword,setInitialPassword]=useState(false)
+  const [recover,setRecover]=useState(false)
   const code=invitationCode(token)
   const verified=details?.code===code?details?.invite:undefined
   useEffect(()=>{
@@ -90,10 +91,18 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
   async function submit(e:FormEvent) {
     e.preventDefault(); setBusy(true);setMessage('')
     try {
-      if (initialPassword && signedIn && supabase) {
-        const {error}=await supabase.auth.updateUser({password})
+      if ((choosePassword || initialPassword) && signedIn && supabase) {
+        if(choosePassword && sessionStorage.getItem(passwordPendingKey)?.startsWith('invite:')) {
+          if(!code) throw new Error('Öppna din personliga Matvalet-inbjudan och försök igen.')
+          await command('inspectHouseholdInvite',{token:code})
+        }
+        const {error}=await supabase.auth.updateUser({password,...(choosePassword?{data:{matvalet_invitation:null}}:{})})
         if(error) throw new Error('Lösenordet kunde inte sparas. Kontrollera lösenordet och försök igen.')
-        setInitialPassword(false);setPassword('');setMessage('Lösenordet är sparat.')
+        setInitialPassword(false);setPassword('');setMessage('Lösenordet är sparat.');onPasswordSaved?.()
+      } else if (recover && !signedIn && supabase) {
+        const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:new URL('./',location.href).href})
+        if(error && ![400,404,429].includes(error.status??0)) throw new Error('Det gick inte att begära återställning just nu.')
+        setMessage('Om adressen hör till ett konto får du ett mejl för att välja ett nytt lösenord.')
       } else if (!signedIn && supabase) {
         if(invitation) sessionStorage.setItem(inviteKey,invitation)
         const result = register
@@ -112,28 +121,41 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
     } catch (error) {setMessage(error instanceof Error?error.message:'Det gick inte att fortsätta.')}
     finally {setBusy(false)}
   }
-  if(initialPassword&&signedIn) return <div className="auth-page"><main className="auth-card">
-    <h1>Välj lösenord för Matvalet Staging</h1>
+  async function sendInvitationEmail() {
+    if(!supabase||!code) return
+    setBusy(true);setMessage('')
+    try {
+      const {error}=await supabase.functions.invoke('invitation',{body:{code}})
+      if(error) throw error
+      setMessage('Om inbjudan fortfarande gäller och du behöver ett konto får du ett mejl. Har du redan ett konto kan du logga in här.')
+    } catch {setMessage('Det gick inte att begära mejlet just nu. Försök igen om en stund.')}
+    finally {setBusy(false)}
+  }
+  if((choosePassword||initialPassword)&&signedIn) return <div className="auth-page"><main className="auth-card">
+    <h1>Välj lösenord för Matvalet</h1>
     <form onSubmit={submit}><label>Nytt lösenord<input required minLength={8} type="password" autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)}/></label>
       {message&&<p role="status">{message}</p>}<button className="primary" disabled={busy}>Spara lösenord</button>
     </form>
+    <button className="text-button" onClick={()=>void supabase?.auth.signOut()}>Avbryt och logga ut</button>
   </main></div>
   return <div className="auth-page"><div className="auth-identity"><BrandMark/><span>Matvalet</span><p>Planera, laga och handla tillsammans</p></div><main className="auth-card">
     <span className="eyebrow"><Utensils size={15}/> Matvalet</span>
-    <h1>{signedIn?'Hitta din familj':register?'Skapa konto':'Välkommen till bords'}</h1>
+    <h1>{signedIn?'Hitta din familj':recover?'Återställ lösenord':register?'Skapa konto':'Välkommen till bords'}</h1>
     <p>{signedIn?(legacyOnboarding?'Skapa en familjegrupp eller använd din inbjudan.':'Använd den personliga inbjudan du har fått.'):'Logga in för att planera veckans middagar tillsammans.'}</p>
     {signedIn && legacyOnboarding && <div className="segmented"><button type="button" className={mode==='create'?'active':''} onClick={()=>setMode('create')}>{legacyOnboarding?'Skapa familj':'Starta eget hushåll'}</button><button type="button" className={mode==='join'?'active':''} onClick={()=>setMode('join')}>Gå med</button></div>}
     <form onSubmit={submit}>
       {!signedIn ? <><label>E-post<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>
-        <label>Lösenord<input required minLength={8} type="password" autoComplete={register?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)}/></label></>
+        {!recover&&<label>Lösenord<input required minLength={8} type="password" autoComplete={register?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)}/></label>}</>
         : legacyOnboarding?<><label>Visningsnamn<input required maxLength={40} value={name} onChange={e=>setName(e.target.value)}/></label>
         {mode==='create'?<label>Familjenamn<input required maxLength={50} value={family} onChange={e=>setFamily(e.target.value)}/></label>:
         <label>Inbjudningskod eller länk<input required value={token} onChange={e=>setToken(e.target.value)}/></label>}</>
         : verified?<InvitationFields invite={verified} name={name} setName={setName} family={family} setFamily={setFamily}/>:
         <label>Inbjudningskod eller länk<input required value={token} onChange={e=>{setMessage('');setDetails(undefined);setToken(e.target.value)}}/></label>}
       {message && <p role="status">{message}</p>}
-      <button className="primary" disabled={busy||signedIn&&!legacyOnboarding&&!verified}>{signedIn?legacyOnboarding?'Fortsätt':verified?.kind==='household'?'Skapa hushåll':'Anslut till hushållet':register?'Skapa konto':'Logga in'} <ArrowRight size={17}/></button>
+      <button className="primary" disabled={busy||signedIn&&!legacyOnboarding&&!verified}>{signedIn?legacyOnboarding?'Fortsätt':verified?.kind==='household'?'Skapa hushåll':'Anslut till hushållet':recover?'Skicka återställningsmejl':register?'Skapa konto':'Logga in'} <ArrowRight size={17}/></button>
     </form>
+    {!signedIn&&!recover&&code&&!legacyOnboarding&&<button type="button" className="secondary" disabled={busy} onClick={()=>void sendInvitationEmail()}>Skapa konto via inbjudan</button>}
+    {!signedIn&&!register&&<button type="button" className="text-button" onClick={()=>{setRecover(!recover);setMessage('')}}>{recover?'Tillbaka till inloggning':'Glömt lösenord?'}</button>}
     {isStaging&&signedIn&&<button type="button" className="secondary" disabled={busy} onClick={()=>{setMessage('');setInitialPassword(true)}}>Välj lösenord</button>}
     {!signedIn && legacyOnboarding && <button className="text-button" onClick={()=>{setRegister(!register);setMessage('')}}>{register?'Tillbaka till inloggning':'Ny här? Skapa ett konto'}</button>}
     {signedIn && <button className="text-button" onClick={()=>void disconnectPush().finally(()=>supabase?.auth.signOut())}>Logga ut</button>}
@@ -995,6 +1017,7 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
 
 function App() {
   const [authenticated,setAuthenticated]=useState(demo)
+  const [choosePassword,setChoosePassword]=useState(false)
   const [loading,setLoading]=useState(!demo)
   const [state,setState]=useState<Snapshot|null>(()=>null)
   const [requested,setRequested]=useState(readWeekParameter)
@@ -1045,10 +1068,26 @@ function App() {
   useEffect(()=>{
     if(!supabase) return
     const {data}=supabase.auth.onAuthStateChange((event,session)=>{
-      if(isStaging&&event==='USER_UPDATED') return
+      if(event==='USER_UPDATED') return
+      if(session && !window.location.hash.includes('error=') &&
+        session.access_token===authReturn.accessToken &&
+        (authReturn.kind==='invite'||authReturn.kind==='recovery') &&
+        (event==='SIGNED_IN'||event==='INITIAL_SESSION'||event==='PASSWORD_RECOVERY')) {
+        const invitation=session.user.user_metadata.matvalet_invitation
+        if(authReturn.kind==='invite' && typeof invitation==='string' && /^[a-f0-9]{48}$/.test(invitation))
+          sessionStorage.setItem(inviteKey,invitation)
+        sessionStorage.setItem(passwordPendingKey,authReturn.kind+':'+session.user.id)
+        const clean=new URL(location.href)
+        clean.hash=''
+        history.replaceState(null,'',clean)
+        authReturn.accessToken=null
+        setChoosePassword(true)
+      } else if (session && event==='INITIAL_SESSION') {
+        setChoosePassword(['invite:','recovery:'].some(kind=>sessionStorage.getItem(passwordPendingKey)===kind+session.user.id))
+      }
       if(!session) {
         if(event==='SIGNED_OUT') {
-          sessionStorage.removeItem(inviteKey); localStorage.removeItem(themeKey); setTheme('system')
+          sessionStorage.removeItem(inviteKey); sessionStorage.removeItem(passwordPendingKey); setChoosePassword(false); localStorage.removeItem(themeKey); setTheme('system')
         }
         ++seq.current; setState(null);setRequested(undefined);setArchive(undefined);setRevision(undefined);setRecipe(undefined);setLoading(false);setError('');setShortage(undefined);setNotice('')
       } else if(event!=='TOKEN_REFRESHED') setLoading(true)
@@ -1165,6 +1204,7 @@ function App() {
   }
   const openRecipe:OpenRecipe=(p,portions)=>setRecipe({p,portions:portions??p.recipe.portions})
   if(previewInvite) return <PreviewInvite key={previewInvite} token={previewInvite}/>
+  if(choosePassword&&authenticated) return <Auth signedIn reload={refresh} choosePassword onPasswordSaved={()=>{sessionStorage.removeItem(passwordPendingKey);setChoosePassword(false)}}/>
   if (!state && loading) return <div className="startup"><Brand/><LoaderCircle className="spin" aria-label="Laddar Matvalet"/></div>
   if (!state && error) return <div className="startup"><Brand/><p role="alert">{error}</p><button className="primary" onClick={()=>void refresh()}>Försök igen</button></div>
   if(!state&&isPreview) return <main className="startup"><Brand/><p>{previewHouseholdInactive()?'Det här testhushållet är inaktivt.':'Du har inget aktivt medlemskap i det här testhushållet.'}</p><a className="secondary" href="./" onClick={dropPreviewViewer}>Öppna det förberedda testhushållet</a></main>
