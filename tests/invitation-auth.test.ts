@@ -3,16 +3,23 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { makeDb, newUser, query, rpc, type Db } from './db'
 
 let db: Db, owner: string
-const claim = (code: string | undefined, role = 'service_role') =>
-  query<string | null>(db, role, null, 'select public.mat_claim_invitation_email($1) value', [code])
+const inspect = (code: string | undefined, role = 'service_role') =>
+  query<{email:string;kind:string} | null>(db, role, null, 'select public.mat_invitation_registration($1) value', [code])
 const invite = (email: string, kind: 'member' | 'household') => kind === 'member'
   ? rpc(db, owner, 'householdInvite', { email, kind })
   : rpc(db, owner, 'systemInvite', { email })
-const accept = (user: string, token: string | undefined) =>
-  rpc(db, user, 'acceptHouseholdInvite', { token, name: 'Ny användare', family: 'Andra hushållet' })
+const enroll = (email: string, token: string | undefined, family = 'Andra hushållet') => db.transaction(async tx => {
+  const { rows } = await tx.query<{id:string}>('insert into auth.users(email,email_confirmed_at) values($1,null) returning id', [email])
+  const id = rows[0].id
+  // GoTrue creates the row, writes privileged metadata, and confirms it in one transaction.
+  await tx.query('update auth.users set raw_app_meta_data=$2 where id=$1', [id,{matvalet_enrollment:{token,name:'Ny användare',family}}])
+  await tx.query('update auth.users set email_confirmed_at=now() where id=$1',[id])
+  return id
+})
 
 beforeAll(async () => {
   db = await makeDb()
+  await db.exec("alter table auth.users add column raw_app_meta_data jsonb not null default '{}'")
   owner = await newUser(db, 'owner@example.test')
   await rpc(db, owner, 'create', { name: 'Ägare', family: 'Första hushållet' })
   const directory = new URL('../supabase/staged/', import.meta.url)
@@ -22,39 +29,43 @@ beforeAll(async () => {
 }, 25000)
 afterAll(async () => { await db?.close() })
 
-it('members: pins the exact alias, rate limits requests, and requires the verified invited account', async () => {
+it('atomically enrolls the exact alias as a member and removes registration metadata', async () => {
   const email = 'test+member@example.test'
   const { token } = await invite(email, 'member')
-  for (const role of ['anon', 'authenticated']) await expect(claim(token, role)).rejects.toThrow(/permission denied/)
-  expect(await claim(token)).toBe(email)
-  expect(await claim(token)).toBeNull()
-  const wrongAccount = await newUser(db, 'test@example.test')
-  const correctAccount = await newUser(db, email)
-  await expect(accept(wrongAccount, token)).rejects.toThrow()
-  await db.query('update auth.users set email_confirmed_at=null where id=$1', [correctAccount])
-  await expect(accept(correctAccount, token)).rejects.toThrow()
-  await db.query('update auth.users set email_confirmed_at=now() where id=$1', [correctAccount])
-  await accept(correctAccount, token)
-  expect(await claim(token)).toBeNull()
-  await expect(accept(correctAccount, token)).rejects.toThrow()
+  for (const role of ['anon', 'authenticated']) await expect(inspect(token, role)).rejects.toThrow(/permission denied/)
+  expect(await inspect(token)).toMatchObject({email,kind:'member'})
+  await expect(enroll('test@example.test', token)).rejects.toThrow()
+  expect((await db.query("select id from auth.users where email='test@example.test'")).rows).toHaveLength(0)
+  const id = await enroll(email, token)
+  expect((await db.query('select m.seat,u.raw_app_meta_data from public.members m join auth.users u on u.id=m.user_id where u.id=$1',[id])).rows)
+    .toEqual([{seat:1,raw_app_meta_data:{}}])
+  expect(await inspect(token)).toBeNull()
 })
 
-it('new households: stops expired and revoked invitations before email is sent', async () => {
-  const expired = await invite('test+expired@example.test', 'household')
-  await db.query("update public.mat_household_invites set expires=now()-interval '1 minute' where id=$1", [expired.inviteId])
-  expect(await claim(expired.token)).toBeNull()
-  const revoked = await invite('test+revoked@example.test', 'household')
-  await rpc(db, owner, 'systemRevoke', { inviteId: revoked.inviteId })
-  expect(await claim(revoked.token)).toBeNull()
+it('rejects existing accounts and invalid invites without persisting an Auth row', async () => {
   const email = 'test+household@example.test'
-  const valid = await invite(email, 'household')
-  expect(await claim(valid.token)).toBe(email)
-  await accept(await newUser(db, email), valid.token)
-  expect(await claim(valid.token)).toBeNull()
+  const {token} = await invite(email, 'household')
+  const existing = await newUser(db,email)
+  await expect(enroll(email,token)).rejects.toThrow()
+  expect(await inspect(token)).toMatchObject({email,kind:'household'})
+  await rpc(db,existing,'acceptHouseholdInvite',{token,name:'Befintlig',family:'Befintligt konto'})
+  const expired=await invite('test+expired@example.test','household')
+  await db.query("update public.mat_household_invites set expires=now()-interval '1 minute' where id=$1",[expired.inviteId])
+  expect(await inspect(expired.token)).toBeNull()
+  const revoked=await invite('test+revoked@example.test','household')
+  await rpc(db, owner, 'systemRevoke', {inviteId:revoked.inviteId})
+  expect(await inspect(revoked.token)).toBeNull()
+  await expect(enroll('test+revoked@example.test',revoked.token)).rejects.toThrow()
+  expect((await db.query("select id from auth.users where email='test+revoked@example.test'")).rows).toHaveLength(0)
 })
 
-it('rechecks household capacity when an already issued invitation requests its email', async () => {
-  const valid = await invite('test+capacity@example.test', 'household')
-  await db.exec("insert into public.families(name) select 'Kapacitet '||i from generate_series(1,8) i")
-  expect(await claim(valid.token)).toBeNull()
+it('allows retry after rollback and gives a new household its own administrator', async () => {
+  const email='test+newhome@example.test'
+  const {token}=await invite(email,'household')
+  await expect(enroll(email,token,'')).rejects.toThrow()
+  expect((await db.query('select id from auth.users where email=$1',[email])).rows).toHaveLength(0)
+  expect(await inspect(token)).toMatchObject({email,kind:'household'})
+  const id=await enroll(email,token,'Nytt hushåll')
+  expect((await db.query('select m.seat,f.name from public.members m join public.families f on f.id=m.family where m.user_id=$1',[id])).rows).toEqual([{seat:0,name:'Nytt hushåll'}])
+  expect(await inspect(token)).toBeNull()
 })
