@@ -134,6 +134,7 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
       {message && <p role="status">{message}</p>}
       <button className="primary" disabled={busy||signedIn&&!legacyOnboarding&&!verified}>{signedIn?legacyOnboarding?'Fortsätt':verified?.kind==='household'?'Skapa hushåll':'Anslut till hushållet':register?'Skapa konto':'Logga in'} <ArrowRight size={17}/></button>
     </form>
+    {isStaging&&signedIn&&<button type="button" className="secondary" disabled={busy} onClick={()=>{setMessage('');setInitialPassword(true)}}>Välj lösenord</button>}
     {!signedIn && legacyOnboarding && <button className="text-button" onClick={()=>{setRegister(!register);setMessage('')}}>{register?'Tillbaka till inloggning':'Ny här? Skapa ett konto'}</button>}
     {signedIn && <button className="text-button" onClick={()=>void disconnectPush().finally(()=>supabase?.auth.signOut())}>Logga ut</button>}
   </main></div>
