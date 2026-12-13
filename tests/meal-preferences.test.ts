@@ -1,6 +1,6 @@
 import { expect,it } from 'vitest'
 import { acceptsOffers, assertMeals, defaultMealPreferences, mealDate, ownerMealPreferences, type DatedMeal, type MealPlanLimits } from '../supabase/functions/_shared/catalog/meal-preferences.ts'
-import { planRecipes, planningCatalog, RecipeSelectionError } from '../supabase/functions/_shared/catalog/planner.ts'
+import { eligibleRecipes, planRecipes, planningCatalog, RecipeSelectionError } from '../supabase/functions/_shared/catalog/planner.ts'
 import { defaults, emptyPreferences, type Settings } from '../supabase/functions/_shared/domain.ts'
 
 const history=new Set<string>()
@@ -94,7 +94,14 @@ it('simulerar 52 kalenderveckor per profil i tio hushåll och redovisar första 
     }
     return {profile,streak,completed,categories}
   })
-  expect(report[0].streak).toBeGreaterThan(20)
+  // Even if all prior winners consumed one unrestricted recipe per dinner,
+  // this many weeks can still fill every proposal slot from that pool alone.
+  const unrestricted=eligibleRecipes(planningCatalog,defaults,[])
+    .filter(recipe=>ownerMealPreferences[recipe.category]==='often').length
+  const days=defaults.days.length
+  const minimumStreak=Math.floor((unrestricted-days*defaults.options)/days)+1
+  expect(minimumStreak).toBeGreaterThan(10)
+  expect(report[0].streak).toBeGreaterThanOrEqual(minimumStreak)
   expect(report[0].categories.Fisk).toBeUndefined()
   expect(report[0].categories.Skaldjur).toBeUndefined()
   expect(Object.keys(report[0].categories)).toEqual(expect.arrayContaining(['Kyckling','Nöt','Fläsk','Vegetariskt']))
