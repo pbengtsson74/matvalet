@@ -12,7 +12,7 @@ export async function makeDb(through?:string) {
     create role service_role;
     create schema auth;
     create schema extensions;
-    create table auth.users(id uuid primary key default gen_random_uuid(),email text unique,email_confirmed_at timestamptz default now());
+    create table auth.users(id uuid primary key default gen_random_uuid(),email text unique,email_confirmed_at timestamptz default now(), raw_app_meta_data jsonb not null default '{}');
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
     $$;

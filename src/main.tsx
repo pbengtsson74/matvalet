@@ -76,14 +76,22 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
   const [busy,setBusy]=useState(false)
   const [password,setPassword]=useState('')
   const [register,setRegister]=useState(false)
+  const [newInviteAccount,setNewInviteAccount]=useState(true)
+  const [confirmation,setConfirmation]=useState('')
   const [initialPassword,setInitialPassword]=useState(stagingPasswordLink)
   const code=invitationCode(token)
   const verified=details?.code===code?details?.invite:undefined
+  const registeringInvite=!signedIn&&!legacyOnboarding&&Boolean(code)&&newInviteAccount
   useEffect(()=>{
-    if(legacyOnboarding||!signedIn||!code) return
+    if(legacyOnboarding||!code||!supabase) return
     let current=true
-    void command('inspectHouseholdInvite',{token:code}).then(result=>{
-      if(current&&result.invitation) setDetails({code,invite:result.invitation})
+    const lookup=signedIn?command('inspectHouseholdInvite',{token:code}).then(result=>result.invitation):
+      supabase.functions.invoke<InvitationDetails>('invitation',{body:{action:'inspect',code}}).then(({data,error})=>{
+        if(error) throw new Error('Inbjudan kunde inte öppnas. Kontrollera länken eller be om en ny.')
+        return data
+      })
+    void lookup.then(invite=>{
+      if(current&&invite) setDetails({code,invite})
     }).catch(error=>{if(current)setMessage(error instanceof Error?error.message:'Inbjudan kunde inte läsas.')})
     return ()=>{current=false}
   },[signedIn,code])
@@ -96,10 +104,19 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
         setInitialPassword(false);setPassword('');setMessage('Lösenordet är sparat.')
       } else if (!signedIn && supabase) {
         if(invitation) sessionStorage.setItem(inviteKey,invitation)
+        if(registeringInvite) {
+          if(!verified || password!==confirmation) throw new Error('Kontrollera att lösenorden är likadana.')
+          const {error}=await supabase.functions.invoke('invitation',{body:{action:'register',code,name,family,password}})
+          if(error) throw new Error('Kontot kunde inte skapas. Försök logga in om du redan har ett konto eller om anslutningen bröts.')
+        }
         const result = register
           ? await supabase.auth.signUp({email,password,options:{emailRedirectTo:new URL('./',location.href).href}})
-          : await supabase.auth.signInWithPassword({email,password})
+          : await supabase.auth.signInWithPassword({email:verified?.email??email,password})
         if(result.error) throw new Error(register?'Kontot kunde inte skapas. Kontrollera e-post och lösenord.':'Inloggningen misslyckades. Kontrollera e-post och lösenord.')
+        if(registeringInvite) {
+          sessionStorage.removeItem(inviteKey)
+          history.replaceState(null,'',location.pathname+location.search)
+        }
         if(!result.data.session) setMessage('Öppna bekräftelselänken i din e-post och logga sedan in här.')
       } else {
         if((!legacyOnboarding||mode==='join')&&!code) throw new Error('Ange en giltig inbjudningskod eller länk.')
@@ -120,20 +137,25 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
   </main></div>
   return <div className="auth-page"><div className="auth-identity"><BrandMark/><span>Matvalet</span><p>Planera, laga och handla tillsammans</p></div><main className="auth-card">
     <span className="eyebrow"><Utensils size={15}/> Matvalet</span>
-    <h1>{signedIn?'Hitta din familj':register?'Skapa konto':'Välkommen till bords'}</h1>
-    <p>{signedIn?(legacyOnboarding?'Skapa en familjegrupp eller använd din inbjudan.':'Använd den personliga inbjudan du har fått.'):'Logga in för att planera veckans middagar tillsammans.'}</p>
+    <h1>{signedIn?'Hitta din familj':register||registeringInvite?'Skapa konto':'Välkommen till bords'}</h1>
+    <p>{signedIn?(legacyOnboarding?'Skapa en familjegrupp eller använd din inbjudan.':'Använd den personliga inbjudan du har fått.'):registeringInvite?'Välj ett lösenord för ditt personliga konto.':'Logga in för att planera veckans middagar tillsammans.'}</p>
     {signedIn && legacyOnboarding && <div className="segmented"><button type="button" className={mode==='create'?'active':''} onClick={()=>setMode('create')}>{legacyOnboarding?'Skapa familj':'Starta eget hushåll'}</button><button type="button" className={mode==='join'?'active':''} onClick={()=>setMode('join')}>Gå med</button></div>}
     <form onSubmit={submit}>
-      {!signedIn ? <><label>E-post<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>
-        <label>Lösenord<input required minLength={8} type="password" autoComplete={register?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)}/></label></>
+      {!signedIn ? <>
+        {registeringInvite&&verified?<InvitationFields invite={verified} name={name} setName={setName} family={family} setFamily={setFamily}/>:
+          <label>E-post<input required type="email" autoComplete="email" readOnly={Boolean(verified)} value={verified?.email??email} onChange={e=>setEmail(e.target.value)}/></label>}
+        <label>Lösenord<input required minLength={8} type="password" autoComplete={register||registeringInvite?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)}/></label>
+        {registeringInvite&&<label>Bekräfta lösenord<input required minLength={8} type="password" autoComplete="new-password" value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label>}
+      </>
         : legacyOnboarding?<><label>Visningsnamn<input required maxLength={40} value={name} onChange={e=>setName(e.target.value)}/></label>
         {mode==='create'?<label>Familjenamn<input required maxLength={50} value={family} onChange={e=>setFamily(e.target.value)}/></label>:
         <label>Inbjudningskod eller länk<input required value={token} onChange={e=>setToken(e.target.value)}/></label>}</>
         : verified?<InvitationFields invite={verified} name={name} setName={setName} family={family} setFamily={setFamily}/>:
         <label>Inbjudningskod eller länk<input required value={token} onChange={e=>{setMessage('');setDetails(undefined);setToken(e.target.value)}}/></label>}
       {message && <p role="status">{message}</p>}
-      <button className="primary" disabled={busy||signedIn&&!legacyOnboarding&&!verified}>{signedIn?legacyOnboarding?'Fortsätt':verified?.kind==='household'?'Skapa hushåll':'Anslut till hushållet':register?'Skapa konto':'Logga in'} <ArrowRight size={17}/></button>
+      <button className="primary" disabled={busy||((signedIn||Boolean(code))&&!legacyOnboarding&&!verified)}>{signedIn?legacyOnboarding?'Fortsätt':verified?.kind==='household'?'Skapa hushåll':'Anslut till hushållet':register||registeringInvite?'Skapa konto':'Logga in'} <ArrowRight size={17}/></button>
     </form>
+    {!signedIn&&code&&!legacyOnboarding&&<button type="button" className="text-button" onClick={()=>{setNewInviteAccount(!newInviteAccount);setMessage('');setPassword('');setConfirmation('')}}>{newInviteAccount?'Jag har redan ett konto':'Jag behöver ett konto'}</button>}
     {isStaging&&signedIn&&<button type="button" className="secondary" disabled={busy} onClick={()=>{setMessage('');setInitialPassword(true)}}>Välj lösenord</button>}
     {!signedIn && legacyOnboarding && <button className="text-button" onClick={()=>{setRegister(!register);setMessage('')}}>{register?'Tillbaka till inloggning':'Ny här? Skapa ett konto'}</button>}
     {signedIn && <button className="text-button" onClick={()=>void disconnectPush().finally(()=>supabase?.auth.signOut())}>Logga ut</button>}
