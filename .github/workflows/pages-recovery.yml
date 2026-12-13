@@ -1,0 +1,53 @@
+name: Återställ Matvalet Pages
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: matvalet-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 624e6dfc31bb88c9670c2e8e6cb8640b145fbba7
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: b5ee2003b9890f4773b011124b6cfb872d6ffc2d
+          path: .pages-preview
+          persist-credentials: false
+      - name: Verifiera och paketera återställningskopior
+        run: |
+          mkdir -p dist/staging
+          cp -R .github/recovery-pages/production/. dist/
+          cp -R .github/recovery-pages/staging/. dist/staging/
+          bash scripts/stage-pages-preview.sh dist .pages-preview
+          python3 - <<'PYTHON'
+          import hashlib, json
+          from pathlib import Path
+          for name, folder in (('production', Path('dist')), ('staging', Path('dist/staging'))):
+              snapshot = json.loads(Path(f'.github/pages/{name}-snapshot.json').read_text())
+              for path, digest in snapshot['files'].items():
+                  assert hashlib.sha256((folder / path).read_bytes()).hexdigest() == digest, path
+          PYTHON
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+          retention-days: 1
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4
