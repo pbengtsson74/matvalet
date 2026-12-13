@@ -1,5 +1,5 @@
 import http from 'node:http'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
@@ -10,22 +10,29 @@ const origin='http://127.0.0.1:4189/matvalet/'
 const old=await manifest(before), current=await manifest(after)
 assert.equal(old.name,'Bengtssons Matval')
 assert.equal(current.name,'Matvalet')
+assert.equal(current.display,'standalone')
 assert.notDeepEqual(await readFile(path.join(before,'icon-192.png')),await readFile(path.join(after,'icon-192.png')))
-for(const field of ['id','scope','start_url']) assert.equal(new URL(old[field],origin).href,new URL(current[field],origin).href)
+const startOrigin=new URL(origin).origin
+const manifestId=new URL(old.id,startOrigin).href
+assert.equal(new URL(current.id,startOrigin).href,manifestId)
+for(const field of ['scope','start_url']) assert.equal(new URL(old[field],origin).href,new URL(current[field],origin).href)
 let upgraded=false
 const server=http.createServer(async(req,res)=>{
   const relative=new URL(req.url,origin).pathname.slice('/matvalet/'.length)||'index.html'
   try {
     const file=await readFile(path.join(upgraded?after:before,relative))
-    const types={'.html':'text/html','.js':'application/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json'}
+    const types={'.html':'text/html','.js':'application/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.ico':'image/x-icon','.svg':'image/svg+xml'}
     res.setHeader('content-type',types[path.extname(relative)]??'application/octet-stream')
     res.end(file)
   } catch {res.writeHead(404).end()}
 })
 await new Promise(resolve=>server.listen(4189,'127.0.0.1',resolve))
-const browser=await chromium.launch({executablePath:process.env.MATVALET_CHROMIUM,args:['--no-sandbox']})
+const profile=await mkdtemp('/tmp/matvalet-pwa-')
+const ctx=await chromium.launchPersistentContext(profile,{executablePath:process.env.MATVALET_CHROMIUM,
+  args:['--no-sandbox','--host-resolver-rules=MAP dazdyggyimbwgibmdjio.supabase.co ~NOTFOUND']})
 try {
-  const ctx=await browser.newContext()
+  const control=ctx.pages()[0]
+  const cdp=await ctx.newCDPSession(control)
   const user={id:'8beeeb63-e7eb-49cb-8d42-48a5fcfeebe3',email:'syntetisk@example.invalid',aud:'authenticated',role:'authenticated'}
   const expires=Math.floor(Date.now()/1000)+3600
   const token=[{alg:'HS256',typ:'JWT'},{sub:user.id,exp:expires,role:user.role}].map(part=>Buffer.from(JSON.stringify(part)).toString('base64url')).join('.')+'.c3ludGhldGlj'
@@ -52,6 +59,14 @@ try {
   let page=await ctx.newPage()
   await page.goto(origin)
   await page.evaluate(async()=>{await navigator.serviceWorker.ready; await caches.open('bengtssons-preview-preserved'); await caches.open('staging-matvalet-preserved')})
+  await cdp.send('PWA.install',{manifestId,installUrlOrBundleUrl:origin})
+  const verifyInstalledLaunch=async()=>{
+    const {targetId}=await cdp.send('PWA.launch',{manifestId})
+    assert(targetId)
+    await cdp.send('Target.closeTarget',{targetId})
+  }
+  await verifyInstalledLaunch()
+  for(const other of ctx.pages().filter(candidate=>candidate!==control&&candidate!==page)) await other.close()
   const original=await page.evaluate(()=>caches.keys())
   assert(original.some(k=>k.startsWith('matvalet-')))
   await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark')
@@ -78,5 +93,6 @@ try {
   assert((await page.evaluate(()=>caches.keys())).includes('staging-matvalet-preserved'))
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller))
   assert(snapshots>previousSnapshots)
-  console.log('PWA identity, new branding, saved Auth session and theme, service worker migration, and isolated caches verified in Chromium.')
-} finally { await browser.close(); server.close() }
+  await verifyInstalledLaunch()
+  console.log('PWA installation and relaunch, preserved identity, new branding, saved Auth session and theme, service worker migration, and isolated caches verified in Chromium.')
+} finally { await ctx.close(); server.close(); await rm(profile,{recursive:true,force:true}) }
