@@ -9,18 +9,21 @@ export default defineConfig(({mode}) => ({
   plugins: [react(), {
     name: 'matvalet-offline',
     transformIndexHtml(html) {
+      if (mode === 'staging') return html.replace('Matvalet – veckans middagar', 'Matvalet – testmiljö')
+        .replace('name="apple-mobile-web-app-title" content="Matvalet"', 'name="apple-mobile-web-app-title" content="Matvalet Staging"')
+        .replace('</head>', `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://xwuuwqkiqlntxjepmawg.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'none'; base-uri 'none'; object-src 'none'">\n    </head>`)
       if (mode !== 'preview') return html
       return html.replace('Matvalet – veckans middagar', 'Matvalet – förhandsvisning')
         .replace('name="apple-mobile-web-app-title" content="Matvalet"', 'name="apple-mobile-web-app-title" content="Matvalet Preview"')
         .replace('</head>', `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'none'; base-uri 'none'; object-src 'none'">\n    </head>`)
     },
     writeBundle({dir}) {
-      if (mode !== 'preview' || !dir) return
+      if ((mode !== 'preview' && mode !== 'staging') || !dir) return
       const path = dir + '/manifest.webmanifest'
       const manifest = JSON.parse(readFileSync(path, 'utf8'))
-      manifest.id = '/matvalet/preview/'
-      manifest.name = 'Matvalet – förhandsvisning'
-      manifest.short_name = 'Matvalet Preview'
+      manifest.id = mode === 'staging' ? '/matvalet/staging/' : '/matvalet/preview/'
+      manifest.name = mode === 'staging' ? 'Matvalet – testmiljö' : 'Matvalet – förhandsvisning'
+      manifest.short_name = mode === 'staging' ? 'Matvalet Staging' : 'Matvalet Preview'
       writeFileSync(path, JSON.stringify(manifest, null, 2) + '\n')
     },
     generateBundle(_, bundle) {
@@ -34,7 +37,7 @@ export default defineConfig(({mode}) => ({
       if (mode === 'preview') hash.update(readFileSync('catalog.html'))
       hash.update(readFileSync('vite.config.ts'))
       hash.update(mode)
-      const cachePrefix = mode === 'preview' ? 'bengtssons-preview-' : 'matvalet-'
+      const cachePrefix = mode === 'preview' ? 'bengtssons-preview-' : mode === 'staging' ? 'staging-matvalet-' : 'matvalet-'
       const version = hash.digest('hex').slice(0, 16)
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: `
 const cacheName = "${cachePrefix}${version}";

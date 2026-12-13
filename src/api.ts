@@ -1,7 +1,7 @@
 import { acceptsOffers, assertMeals, availableOffers, defaultMealPreferences, mealDate, ownerMealPreferences, validMealPreferences, type MealPreferences, type MealPlanLimits } from '../supabase/functions/_shared/catalog/meal-preferences.ts'
 import { isSystemLifecycle, previewHome, previewIsAdmin, previewIsSystemAdmin, previewSystemCommand, type SystemOverview, previewViewerActive, previewPendingInvites, previewHouseholdCommand, type PendingInvite, type InvitationDetails } from './households-preview'
 import { createClient } from '@supabase/supabase-js'
-import { isPreview, scheduleKey, exampleKeyForHousehold, previewHousehold } from './runtime'
+import { isPreview, isStaging, scheduleKey, exampleKeyForHousehold, previewHousehold } from './runtime'
 import { dateAt, decide, defaults, emptyPreferences, groceries, mondayOf, weekAt, type Ingredient, type Item, type Meal, type Preferences, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceRecipe, type PriceBook } from '../supabase/functions/_shared/pricing.ts'
 import { dishGroupOf, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError, type SelectionShortage } from '../supabase/functions/_shared/catalog/planner.ts'
@@ -25,7 +25,7 @@ export interface Snapshot {
 }
 const url = isPreview ? undefined : import.meta.env.VITE_SUPABASE_URL
 const token = isPreview ? undefined : import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
-export const supabase = url && token ? createClient(url,token,{auth:{persistSession:true,autoRefreshToken:true}}) : null
+export const supabase = url && token ? createClient(url,token,{auth:{persistSession:true,autoRefreshToken:true,...(isStaging?{storageKey:'staging-matvalet-auth'}:{})}}) : null
 export const demo = !supabase
 const dataKey=exampleKeyForHousehold(previewHousehold)
 const favoriteMemberKey=dataKey+'-favorite-member'

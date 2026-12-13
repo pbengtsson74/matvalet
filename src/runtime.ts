@@ -1,5 +1,6 @@
 export const isPreview = import.meta.env.MODE === 'preview'
-export const storagePrefix = isPreview ? 'bengtssons-preview' : 'matvalet'
+export const isStaging = import.meta.env.MODE === 'staging'
+export const storagePrefix = isPreview ? 'bengtssons-preview' : isStaging ? 'staging-matvalet' : 'matvalet'
 
 export const previewViewerKey=storagePrefix+'-household-simulation-viewer'
 export function previewViewer():{household:number;id:string}|null {

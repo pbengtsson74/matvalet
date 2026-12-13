@@ -11,7 +11,7 @@ import { Notifications, disconnectPush, dispatchReady, canPlan } from './notific
 import { dishGroupOf, planningCatalog, RecipeSelectionError, type SelectionShortage } from '../supabase/functions/_shared/catalog/planner.ts'
 import { allergenReview, sources } from '../supabase/functions/_shared/catalog/catalog.ts'
 import { acceptPreviewInvite, dropPreviewViewer, previewHome, previewHouseholdInactive, previewInvitation, type InvitationDetails, type SystemOverview } from './households-preview'
-import { isPreview, storagePrefix } from './runtime'
+import { isPreview, isStaging, storagePrefix } from './runtime'
 import './style.css'
 
 type View = 'home'|'vote'|'menu'|'shop'|'history'|'favorites'|'settings'
@@ -25,6 +25,7 @@ const parseInput = (text:string) => text.split(/[,\n]+/).map(x=>x.trim()).filter
 const lower = (s:string) => s.charAt(0).toLowerCase()+s.slice(1)
 const themeModes = ['system','light','dark'] as const
 type Theme = typeof themeModes[number]
+const stagingInvite = isStaging && new URLSearchParams(location.hash.slice(1)).get('type') === 'invite'
 const legacyOnboarding=import.meta.env.DEV&&import.meta.env.VITE_OPEN_SIGNUP==='true'
 const invitationCode=(value:string)=>value.trim().match(/(?:^|[#&]invite=)([a-f0-9]{48})(?:&|$)/i)?.[1]?.toLowerCase()
 const inviteKey = storagePrefix + '-invite'
@@ -75,6 +76,7 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
   const [busy,setBusy]=useState(false)
   const [password,setPassword]=useState('')
   const [register,setRegister]=useState(false)
+  const [initialPassword,setInitialPassword]=useState(stagingInvite)
   const code=invitationCode(token)
   const verified=details?.code===code?details?.invite:undefined
   useEffect(()=>{
@@ -88,7 +90,11 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
   async function submit(e:FormEvent) {
     e.preventDefault(); setBusy(true);setMessage('')
     try {
-      if (!signedIn && supabase) {
+      if (initialPassword && signedIn && supabase) {
+        const {error}=await supabase.auth.updateUser({password})
+        if(error) throw new Error('Lösenordet kunde inte sparas. Kontrollera lösenordet och försök igen.')
+        setInitialPassword(false);setPassword('');setMessage('Lösenordet är sparat.')
+      } else if (!signedIn && supabase) {
         if(invitation) sessionStorage.setItem(inviteKey,invitation)
         const result = register
           ? await supabase.auth.signUp({email,password,options:{emailRedirectTo:new URL('./',location.href).href}})
@@ -106,6 +112,12 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
     } catch (error) {setMessage(error instanceof Error?error.message:'Det gick inte att fortsätta.')}
     finally {setBusy(false)}
   }
+  if(initialPassword&&signedIn) return <div className="auth-page"><main className="auth-card">
+    <h1>Välj lösenord för Matvalet Staging</h1>
+    <form onSubmit={submit}><label>Nytt lösenord<input required minLength={8} type="password" autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)}/></label>
+      {message&&<p role="status">{message}</p>}<button className="primary" disabled={busy}>Spara lösenord</button>
+    </form>
+  </main></div>
   return <div className="auth-page"><div className="auth-identity"><BrandMark/><span>Matvalet</span><p>Planera, laga och handla tillsammans</p></div><main className="auth-card">
     <span className="eyebrow"><Utensils size={15}/> Matvalet</span>
     <h1>{signedIn?'Hitta din familj':register?'Skapa konto':'Välkommen till bords'}</h1>

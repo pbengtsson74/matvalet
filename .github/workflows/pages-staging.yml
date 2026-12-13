@@ -1,0 +1,60 @@
+name: Publicera Matvalet staging
+on:
+  push:
+    branches: [staging/v1.1.0]
+permissions:
+  contents: read
+concurrency:
+  group: matvalet-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: b5ee2003b9890f4773b011124b6cfb872d6ffc2d
+          path: .pages-preview
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Bygg staging med verifierad produktionskopia
+        env:
+          VITE_SUPABASE_URL: https://xwuuwqkiqlntxjepmawg.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          case "$VITE_SUPABASE_PUBLISHABLE_KEY" in
+            sb_publishable_?*) ;;
+            *) echo "::error::Staging behöver en publik Supabase-nyckel."; exit 1 ;;
+          esac
+          site="$RUNNER_TEMP/matvalet-pages"
+          node scripts/stage-current-pages.mjs "$site"
+          bash scripts/stage-pages-preview.sh "$site" .pages-preview
+          npx vite build --mode staging --outDir "$site/staging"
+          node scripts/verify-staging-pages.mjs "$site/staging"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/matvalet-pages
+          retention-days: 1
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}staging/
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
