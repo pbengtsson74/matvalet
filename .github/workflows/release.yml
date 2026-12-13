@@ -54,6 +54,9 @@ jobs:
       - name: Behåll förhandsvisningen
         if: inputs.publish_pages
         run: bash scripts/stage-pages-preview.sh dist .pages-preview
+      - name: Behåll verifierade stagingfiler
+        if: inputs.publish_pages
+        run: node scripts/stage-current-staging.mjs dist/staging
       - uses: actions/configure-pages@v5
         if: inputs.publish_pages
       - uses: actions/upload-pages-artifact@v4

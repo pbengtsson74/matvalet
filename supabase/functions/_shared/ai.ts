@@ -1,8 +1,13 @@
+import type { MealPlanLimits } from './catalog/meal-preferences.ts'
+import type { Proposal, Recipe } from './domain.ts'
 import { priceRecipe, type PriceBook } from './pricing.ts'
 import { canonical, categories, groups, units, type Preferences, type Settings } from './domain.ts'
 import { reserve, validateRecipes } from './recipes.ts'
 
 export interface Claim {
+  mealLimits?:MealPlanLimits
+  catalogKept?:Proposal[]
+  catalogHistory?:Recipe[]
   lease: string
   start: string
   settings: Settings

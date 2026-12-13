@@ -16,7 +16,31 @@ const base: Record<string,[Unit,number]> = {
   'vetemjöl':['kg',21], 'curry':['kg',540], 'paprikapulver':['kg',530], 'oregano':['kg',730],
   'rapsolja':['l',45], 'salt':['kg',17], 'vatten':['l',0],
 }
-const aliases: Record<string,string> = {
+// Internal estimates for the catalog. Keep external price collection on the existing input list.
+const catalogBase: Record<string,[Unit,number]> = {
+  'apelsin':['st',7],'basilika':['kg',425],'hirs':['kg',65],'mango':['kg',58],'pepparrot':['kg',169],
+  'päron':['kg',37],'rosmarin':['kg',480],'rödkål':['kg',25],'sparris':['kg',115],'korngryn':['kg',39],
+  'surkål':['kg',60],'torkade plommon':['kg',115],'ananas':['kg',54],'aubergine':['kg',44],'bacon':['kg',121],'blomkål':['kg',42],'bulgur':['kg',38],
+  'butternutpumpa':['kg',32],'chiliflakes':['kg',680],'chorizo':['kg',115],'dijonsenap':['kg',100],
+  'dill':['kg',310],'fetaost':['kg',126],'fläskfärs':['kg',96],'fläskkarré':['kg',110],'fläskkotlett':['kg',105],
+  'gnocchi':['kg',59],'gröna linser':['kg',62],'grönkål':['kg',68],'gurkmeja':['kg',570],
+  'hamburgerbröd':['st',5.5],'havregryn':['kg',24],'honung':['kg',110],'ingefära':['kg',103],
+  'jordnötssmör':['kg',107],'jordnötter':['kg',86],'kanel':['kg',560],'kidneybönor':['kg',52],'kikärter':['kg',53],
+  'kokosmjölk':['l',46],'koriander':['kg',415],'kycklingfärs':['kg',110],'kycklinglårfilé':['kg',128],
+  'kålrot':['kg',24],'lasagneplattor':['kg',49],'lime':['st',6],'lövbiff':['kg',220],'majs':['kg',48],
+  'majsmjöl':['kg',53],'makrill':['kg',99],'matvete':['kg',63],'mozzarella':['kg',116],'oliver':['kg',141],
+  'palsternacka':['kg',34],'panko':['kg',105],'parmesan':['kg',235],'persilja':['kg',350],'pitabröd':['st',5],
+  'pizzadeg':['kg',67],'polenta':['kg',66],'purjolök':['kg',49],'quinoa':['kg',87],'risnudlar':['kg',77],
+  'risoni':['kg',63],'risottoris':['kg',66],'rotselleri':['kg',38],'russin':['kg',98],'räkor':['kg',180],
+  'röd currypasta':['kg',185],'röda linser':['kg',47],'rödbeta':['kg',24],'rödlök':['kg',29],'sallad':['kg',89],
+  'salvia':['kg',435],'sardiner':['kg',142],'sejfilé':['kg',92],'selleri':['kg',48],'senap':['kg',74],
+  'sesamfrön':['kg',123],'skinka':['kg',112],'smör':['kg',111],'sojasås':['l',83],'solrosfrön':['kg',65],
+  'spiskummin':['kg',630],'ströbröd':['kg',47],'surdegsbröd':['kg',75],'svarta bönor':['kg',56],
+  'svartpeppar':['kg',650],'sötpotatis':['kg',39],'tahini':['kg',144],'timjan':['kg',740],'tofu':['kg',98],
+  'tomat':['kg',47],'torkade aprikoser':['kg',140],'torskfilé':['kg',165],'vinäger':['l',57],
+  'vita bönor':['kg',52],'zucchini':['kg',42],'äpple':['kg',31],
+}
+export const priceAliases: Record<string,string> = {
   kycklingfile:'kycklingfilé', kycklingfiléer:'kycklingfilé', kyckling:'kycklingfilé',
   fläskfile:'fläskfilé', 'creme fraiche':'crème fraîche', potatisar:'potatis', tomatkross:'krossade tomater', lökar:'gul lök',
   vitlöksklyfta:'vitlök', vitlöksklyftor:'vitlök', morötter:'morot', citroner:'citron',
@@ -40,7 +64,7 @@ export function normalizeQuantity(amount:number, unit:string): [number,Unit]|nul
 
 export function priceKey(name:string) {
   const key=canonical(name)
-  return aliases[key]??key
+  return priceAliases[key]??key
 }
 
 const common = [
@@ -59,6 +83,13 @@ function toUnit(quantity:number, unit:Unit, target:Unit, name:string): number|nu
   return null
 }
 
+export function hasInternalPrice(ingredient:Ingredient) {
+  const name=priceKey(ingredient.name)
+  const quantity=normalizeQuantity(ingredient.amount,ingredient.unit)
+  const baseline=base[name]??catalogBase[name]
+  return !!quantity&&!!baseline&&toUnit(...quantity,baseline[0],name)!==null
+}
+
 function ingredientCost(ingredient:Ingredient, book:PriceBook): {sek:number;point?:PricePoint;fallback:boolean} {
   const name=priceKey(ingredient.name)
   const normalized=normalizeQuantity(ingredient.amount,ingredient.unit)
@@ -70,7 +101,7 @@ function ingredientCost(ingredient:Ingredient, book:PriceBook): {sek:number;poin
     const amount=toUnit(quantity,unit,point.unit,name)
     if(amount!==null) return {sek:amount*point.sek,point,fallback:false}
   }
-  const baseline=base[name]
+  const baseline=base[name]??catalogBase[name]
   if(baseline) {
     const amount=toUnit(quantity,unit,baseline[0],name)
     if(amount!==null) return {sek:amount*baseline[1],fallback:true}

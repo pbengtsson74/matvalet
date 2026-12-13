@@ -5,34 +5,39 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 export default defineConfig(({mode}) => ({
   base: './',
+  build: mode === 'preview' ? {rollupOptions:{input:{app:'index.html',catalog:'catalog.html'}}} : undefined,
   plugins: [react(), {
     name: 'matvalet-offline',
     transformIndexHtml(html) {
+      if (mode === 'staging') return html.replace('Matvalet – veckans middagar', 'Matvalet – testmiljö')
+        .replace('name="apple-mobile-web-app-title" content="Matvalet"', 'name="apple-mobile-web-app-title" content="Matvalet Staging"')
+        .replace('</head>', `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://xwuuwqkiqlntxjepmawg.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'none'; base-uri 'none'; object-src 'none'">\n    </head>`)
       if (mode !== 'preview') return html
-      return html.replace('Bengtssons Matval – veckans middagar', 'Bengtssons Matval – förhandsvisning')
-        .replace('name="apple-mobile-web-app-title" content="Bengtssons Matval"', 'name="apple-mobile-web-app-title" content="Matval Preview"')
+      return html.replace('Matvalet – veckans middagar', 'Matvalet – förhandsvisning')
+        .replace('name="apple-mobile-web-app-title" content="Matvalet"', 'name="apple-mobile-web-app-title" content="Matvalet Preview"')
         .replace('</head>', `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'none'; base-uri 'none'; object-src 'none'">\n    </head>`)
     },
     writeBundle({dir}) {
-      if (mode !== 'preview' || !dir) return
+      if ((mode !== 'preview' && mode !== 'staging') || !dir) return
       const path = dir + '/manifest.webmanifest'
       const manifest = JSON.parse(readFileSync(path, 'utf8'))
-      manifest.id = '/matvalet/preview/'
-      manifest.name = 'Bengtssons Matval – förhandsvisning'
-      manifest.short_name = 'Matval Preview'
+      manifest.id = mode === 'staging' ? '/matvalet/staging/' : '/matvalet/preview/'
+      manifest.name = mode === 'staging' ? 'Matvalet – testmiljö' : 'Matvalet – förhandsvisning'
+      manifest.short_name = mode === 'staging' ? 'Matvalet Staging' : 'Matvalet Preview'
       writeFileSync(path, JSON.stringify(manifest, null, 2) + '\n')
     },
     generateBundle(_, bundle) {
-      const staticFiles = ['manifest.webmanifest', 'favicon.ico', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'brand-portrait.webp', 'brand-thumb.webp']
+      const staticFiles = ['manifest.webmanifest', 'favicon.ico', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'brand-mark.svg']
       staticFiles.push(...readdirSync('public/food').filter(name=>name.endsWith('.webp')).sort().map(name=>'food/'+name))
-      const assets = ['./', './index.html', ...staticFiles.map(name => './' + name), ...Object.keys(bundle).map(name => './' + name)]
+      const assets = ['./', './index.html', ...(mode === 'preview' ? ['./catalog.html'] : []), ...staticFiles.map(name => './' + name), ...Object.keys(bundle).map(name => './' + name)]
       const hash = createHash('sha256')
       for (const file of Object.values(bundle)) hash.update(file.type === 'chunk' ? file.code : file.source)
       for (const name of staticFiles) hash.update(readFileSync('public/' + name))
       hash.update(readFileSync('index.html'))
+      if (mode === 'preview') hash.update(readFileSync('catalog.html'))
       hash.update(readFileSync('vite.config.ts'))
       hash.update(mode)
-      const cachePrefix = mode === 'preview' ? 'bengtssons-preview-' : 'matvalet-'
+      const cachePrefix = mode === 'preview' ? 'bengtssons-preview-' : mode === 'staging' ? 'staging-matvalet-' : 'matvalet-'
       const version = hash.digest('hex').slice(0, 16)
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: `
 const cacheName = "${cachePrefix}${version}";
@@ -47,7 +52,7 @@ self.addEventListener("activate", event => event.waitUntil(caches.keys().then(ke
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   if (event.request.mode === "navigate" && event.request.url.startsWith(self.registration.scope)) {
-    event.respondWith(fetch(event.request, { signal: AbortSignal.timeout(3500) }).catch(() => caches.open(cacheName).then(cache => cache.match(assets[0]))));
+    event.respondWith(fetch(event.request, { signal: AbortSignal.timeout(3500) }).catch(() => caches.open(cacheName).then(async cache => (await cache.match(event.request,{ignoreSearch:true})) || cache.match(assets[0]))));
   } else if (assets.includes(event.request.url) && event.request.url.startsWith(foodPath)) {
     event.respondWith(caches.open(cacheName).then(async cache => {
       const known = await cache.match(event.request, { ignoreVary: true });

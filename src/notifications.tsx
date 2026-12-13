@@ -3,10 +3,11 @@ import { Bell } from 'lucide-react'
 import { demo, supabase, type Snapshot } from './api'
 import { dateAt, days } from '../supabase/functions/_shared/domain.ts'
 import { defaultSchedule, nextPlanningWeek, noticeLabels, noticeMessage, notices, slots, type Notice, type Schedule, type Slot } from '../supabase/functions/_shared/schedule.ts'
-import { isPreview, storagePrefix } from './runtime'
+import { previewIsAdmin } from './households-preview'
+import { isPreview, previewViewer, scheduleKey } from './runtime'
 
 type Config = {schedule:Schedule;kinds:Notice[];endpoints:string[]}
-const key=storagePrefix+'-schedule'
+const key=scheduleKey
 const defaults=():Config=>({schedule:defaultSchedule,kinds:[...notices],endpoints:[]})
 export function canPlan(start:string) {
   const next=nextPlanningWeek()
@@ -14,12 +15,16 @@ export function canPlan(start:string) {
 }
 async function configure(input:Record<string,unknown>={}):Promise<Config> {
   if(!supabase) {
+    if(isPreview&&input.config!==undefined&&!previewIsAdmin()) throw new Error('Bara administratören kan ändra hushållets schema.')
+    const personalKey=isPreview?key+'-notices-'+(previewViewer()?.id??'you'):key
     const saved=JSON.parse(localStorage.getItem(key)??'null') as Config|null
+    const personal=JSON.parse(localStorage.getItem(personalKey)??'null') as Config|null
     const config={
       schedule:(input.config as Schedule|undefined)??saved?.schedule??defaultSchedule,
-      kinds:(input.kinds as Notice[]|undefined)??saved?.kinds??[...notices],endpoints:[],
+      kinds:(input.kinds as Notice[]|undefined)??personal?.kinds??(!previewViewer()?saved?.kinds:undefined)??[...notices],endpoints:[],
     }
-    localStorage.setItem(key,JSON.stringify(config))
+    if(!isPreview||input.config!==undefined) localStorage.setItem(key,JSON.stringify(config))
+    if(isPreview&&input.kinds!==undefined) localStorage.setItem(personalKey,JSON.stringify({kinds:config.kinds}))
     return config
   }
   const {data,error}=await supabase.rpc('mat_notification_settings',input)
@@ -96,11 +101,15 @@ export function Notifications({state,notice,onWeek}:{state:Snapshot;notice:(valu
     setSimulation({...noticeMessage(kind,remaining,ready),recipients})
   }
   const labels:Record<Slot,string>={generate:'Automatisk receptgenerering',tuesday:noticeLabels.tuesday,wednesday:noticeLabels.wednesday,shopping:noticeLabels.shopping}
-  return <section className="settings-card panel">
+  return <section id="notifications-panel" className="settings-card panel">
     <h2><Bell size={23}/> Notiser och planering</h2>
     <p>Hushållets tider följer svensk tid. Notiser väljs per person och aktiveras på varje enhet.</p>
-    <form onSubmit={event=>{event.preventDefault();void perform(async()=>{setConfig(await configure({...scheduleChanged?{config:config.schedule}:{},kinds:config.kinds}));setScheduleChanged(false);notice('Planering och notisval sparades.')})}}>
-      {slots.map(kind=>{
+    {!state.admin&&<dl>{slots.map(kind=>{
+      const slot=config.schedule[kind]
+      return <div key={kind} className="shared-planning-row"><dt>{labels[kind]}</dt><dd>{slot.enabled?days[slot.day]+' '+slot.time:'Av'}</dd></div>
+    })}<div className="shared-planning-row"><dt>Notis när matsedeln blir färdig</dt><dd>{config.schedule.ready?'På':'Av'}</dd></div></dl>}
+    <form onSubmit={event=>{event.preventDefault();void perform(async()=>{setConfig(await configure({...state.admin&&scheduleChanged?{config:config.schedule}:{},kinds:config.kinds}));setScheduleChanged(false);notice('Planering och notisval sparades.')})}}>
+      {state.admin&&slots.map(kind=>{
         const slot=config.schedule[kind]
         return <fieldset key={kind}><legend>{labels[kind]}</legend>
           <label className="check-label"><input type="checkbox" checked={slot.enabled} onChange={e=>patch(kind,{...slot,enabled:e.target.checked})}/> Aktiverad</label>
@@ -108,11 +117,11 @@ export function Notifications({state,notice,onWeek}:{state:Snapshot;notice:(valu
           <label>Tid<input type="time" required value={slot.time} onChange={e=>patch(kind,{...slot,time:e.target.value})}/></label></div>
         </fieldset>
       })}
-      <label className="check-label"><input type="checkbox" checked={config.schedule.ready} onChange={e=>patch('ready',e.target.checked)}/> Skicka när matsedeln blir färdig</label>
+      {state.admin&&<label className="check-label"><input type="checkbox" checked={config.schedule.ready} onChange={e=>patch('ready',e.target.checked)}/> Skicka när matsedeln blir färdig</label>}
       <fieldset><legend>Mina notiser</legend>{notices.map(kind=><label key={kind} className="check-label"><input type="checkbox" checked={config.kinds.includes(kind)}
         onChange={e=>setConfig(previous=>({...previous,kinds:e.target.checked?[...previous.kinds,kind]:previous.kinds.filter(value=>value!==kind)}))}/>{noticeLabels[kind]}</label>)}</fieldset>
-      <div className="settings-actions"><button className="primary" disabled={working}>Spara planering och notisval</button>
-        <button className="secondary" type="button" disabled={working} onClick={()=>void perform(async()=>{setConfig(await configure({config:defaultSchedule,kinds:[...notices]}));setScheduleChanged(false);notice('Standardtider och notisval återställdes.')})}>Återställ standard</button></div>
+      <div className="settings-actions"><button className="primary" disabled={working}>{state.admin?'Spara planering och notisval':'Spara mina notiser'}</button>
+        <button className="secondary" type="button" disabled={working} onClick={()=>void perform(async()=>{setConfig(await configure({...state.admin?{config:defaultSchedule}:{},kinds:[...notices]}));setScheduleChanged(false);notice('Standardtider och notisval återställdes.')})}>Återställ standard</button></div>
     </form>
     {!demo&&<div className="settings-actions">
       <button className="secondary" disabled={working||!supported} onClick={()=>void perform(changePush)}>{enabled?'Avaktivera push på enheten':'Aktivera push på enheten'}</button>

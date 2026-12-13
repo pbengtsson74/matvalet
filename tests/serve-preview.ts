@@ -4,7 +4,7 @@ import { extname, resolve, sep } from 'node:path'
 
 const prefix='/matvalet/preview/'
 const root=resolve('dist-preview')
-const mime:Record<string,string>={'.html':'text/html','.js':'application/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp','.ico':'image/x-icon'}
+const mime:Record<string,string>={'.html':'text/html','.js':'application/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.ico':'image/x-icon'}
 createServer(async(req,res)=>{
   const path=new URL(req.url??'/','http://localhost').pathname
   if(path.startsWith(prefix)){

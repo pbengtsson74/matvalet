@@ -1,14 +1,14 @@
 {
   "id": "./",
-  "name": "Bengtssons Matval",
-  "short_name": "Bengtssons Matval",
-  "description": "God mat. Gemensamma val.",
+  "name": "Matvalet",
+  "short_name": "Matvalet",
+  "description": "Planera, laga och handla tillsammans.",
   "lang": "sv",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F6F2E9",
-  "theme_color": "#244B39",
+  "background_color": "#F5F6F0",
+  "theme_color": "#F5F6F0",
   "icons": [
     {
       "src": "icon-192.png",

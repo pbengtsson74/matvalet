@@ -26,6 +26,8 @@ jobs:
         run: node scripts/stage-current-pages.mjs dist
       - name: Lägg till den isolerade förhandsvisningen
         run: bash scripts/stage-pages-preview.sh dist .pages-preview
+      - name: Behåll verifierade stagingfiler
+        run: node scripts/stage-current-staging.mjs dist/staging
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist

@@ -1,3 +1,5 @@
+import { classifyRestrictions } from '../_shared/catalog/catalog.ts'
+import { dishGroupOf, finalizedGroups, planRecipes, RecipeSelectionError } from '../_shared/catalog/planner.ts'
 import { noticeMessage } from '../_shared/schedule.ts'
 import type { Recipe } from '../_shared/domain.ts'
 import { collectPrices } from '../_shared/primat.ts'
@@ -7,21 +9,22 @@ import { corsHeaders } from '@supabase/supabase-js/cors'
 import { fallback } from '../_shared/recipes.ts'
 import { generateWithAI, type Claim } from '../_shared/ai.ts'
 
-const allowedOrigin = Deno.env.get('MATVALET_ORIGIN')
 const url = Deno.env.get('SUPABASE_URL')!
+const stagingCatalogOnly = new URL(url).hostname === 'xwuuwqkiqlntxjepmawg.supabase.co'
+const allowedOrigin = stagingCatalogOnly ? 'https://pbengtsson74.github.io' : Deno.env.get('MATVALET_ORIGIN')
 const service = createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false}})
 const account = Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? ''
 const token = Deno.env.get('CLOUDFLARE_AI_TOKEN') ?? ''
-const primat = Deno.env.get('PRIMAT_API_KEY') ?? ''
+const primat = !stagingCatalogOnly && Deno.env.get('MATVALET_PRIMAT_ENABLED')==='true' ? Deno.env.get('PRIMAT_API_KEY')??'' : ''
 
 const cronSecret = Deno.env.get('MATVALET_CRON_SECRET') ?? ''
 const vapidPublic = Deno.env.get('MATVALET_VAPID_PUBLIC') ?? ''
 const vapidPrivate = Deno.env.get('MATVALET_VAPID_PRIVATE') ?? ''
 const vapidSubject = Deno.env.get('MATVALET_VAPID_SUBJECT') ?? ''
-const hasAI = /^[a-f0-9]{32}$/i.test(account)&&!!token
+const hasAI = !stagingCatalogOnly && /^[a-f0-9]{32}$/i.test(account)&&!!token
 
 async function publish(claim:Claim) {
-  const {data:priceRefresh} = await service.rpc('mat_claim_price_refresh',{enabled:!!primat})
+  const priceRefresh=primat&&!claim.mealLimits?(await service.rpc('mat_claim_price_refresh',{enabled:true})).data:null
   let prices:PriceBook=priceRefresh?.prices??{}
   if(priceRefresh?.lease) {
     try {
@@ -32,12 +35,24 @@ async function publish(claim:Claim) {
   let source = 'reserve'
   let recipes:Recipe[]|undefined
   try {
-    if (claim.useAI) {
+    if(stagingCatalogOnly&&!claim.mealLimits) throw new Error('Katalogens planeringsregler saknas.')
+    if(claim.mealLimits){
+      const history=finalizedGroups(claim.catalogHistory??[]).groups
+      const favorites=new Set((claim.ratings??[]).filter(entry=>entry.label==='favorite')
+        .flatMap(entry=>dishGroupOf({name:entry.name})??[]))
+      const slots=claim.settings.days.flatMap(day=>Array.from({length:claim.settings.options},(_,slot)=>({day,slot})))
+      recipes=planRecipes({settings:claim.settings,preferences:claim.prefs,history,favorites,
+        slots,kept:claim.catalogKept,limits:claim.mealLimits}).map(({recipe})=>({
+        ...recipe,allergenKeys:classifyRestrictions(recipe).keys,
+      }))
+    } else if (claim.useAI) {
       try { recipes = await generateWithAI(claim,{account,token},fetch,prices); source='ai' } catch { /* use the curated collection */ }
     }
     recipes ??= fallback(claim.settings,claim.prefs,claim.history,claim.start,prices,claim.randomize)
-  } catch {
-    const message = 'Det finns för få recept som matchar inställningarna. Kontrollera matdagar, tillagningstid och matpreferenser.'
+  } catch (problem) {
+    const message = problem instanceof RecipeSelectionError&&problem.shortage.cause.kind==='frequency'
+      ?'Det finns för få recept som passar hushållets matpreferenser och närliggande matsedlar.'
+      :'Det finns för få recept som matchar inställningarna. Kontrollera matdagar, tillagningstid och matpreferenser.'
     await service.rpc('mat_publish',{lease_id:claim.lease,origin:'reserve',config:claim.settings,recipes_json:[],failure:message})
     return {status:200,body:{status:'waiting',error:message}}
   }
@@ -49,10 +64,11 @@ async function publish(claim:Claim) {
   }
   const published = await service.rpc('mat_publish',{lease_id:claim.lease,origin:source,config:claim.settings,recipes_json:recipes})
   if (published.error) {
-    await service.rpc('mat_publish',{lease_id:claim.lease,origin:source,config:claim.settings,recipes_json:[],failure:'Recepten gick inte att spara. Försök igen.'})
-    return {status:500,body:{error:'Recepten gick inte att spara.'}}
+    const message=published.error.code==='P0001'?published.error.message:'Recepten gick inte att spara. Försök igen.'
+    await service.rpc('mat_publish',{lease_id:claim.lease,origin:source,config:claim.settings,recipes_json:[],failure:message})
+    return {status:409,body:{error:message}}
   }
-  return {status:200,body:{status:published.data?'open':'unchanged',source}}
+  return {status:200,body:{status:published.data?'open':'unchanged',source:claim.mealLimits?'catalog':source}}
 }
 
 async function deliver(mode:string, actor?:string, endpoint?:string) {
@@ -61,7 +77,7 @@ async function deliver(mode:string, actor?:string, endpoint?:string) {
   const vapidDetails={subject:vapidSubject,publicKey:vapidPublic,privateKey:vapidPrivate}
   webPush.setVapidDetails(vapidSubject,vapidPublic,vapidPrivate)
   const app = new URL(Deno.env.get('MATVALET_APP_URL')!)
-  const {data,error}=await service.rpc('mat_take_notices',{mode,actor:actor??null,selected_endpoint:endpoint??null})
+  const {data,error}=await service.rpc('mat_notice_delivery_targets',{mode,actor:actor??null,selected_endpoint:endpoint??null})
   if(error) throw new Error('Notiser kunde inte hämtas.')
   let sent=0
   if(!Array.isArray(data)) return sent
@@ -72,6 +88,8 @@ async function deliver(mode:string, actor?:string, endpoint?:string) {
       link.searchParams.set('week',row.start_on)
       link.hash=message.view
       try {
+        const allowed=await service.rpc('mat_notice_delivery_allowed',{recipient:row.recipient,target_family:row.family,device:row.subscription})
+        if(allowed.data!==true) return false
         await webPush.sendNotification(row.subscription,JSON.stringify({...message,url:link.href}),{vapidDetails,TTL:120,timeout:3500})
         return true
       } catch (error) {
@@ -98,10 +116,10 @@ Deno.serve(async request=>{
     if(body.mode==='tick') {
       const targets=await service.rpc('mat_schedule_targets')
       if(targets.error) return reply(503,{error:'Schemat kunde inte hämtas.'})
-      for(const row of targets.data??[]) {
+      await Promise.all((Array.isArray(targets.data)?targets.data:[]).map(async (row:{actor:string;start_on:string})=>{
         const {data}=await service.rpc('mat_claim_for_week',{actor:row.actor,manual:false,has_ai:hasAI,requested:row.start_on,scheduled:true})
         if(data) await publish(data as Claim)
-      }
+      }))
     }
     try {return reply(200,{sent:await deliver(body.mode==='tick'?'tick':'ready')})}
     catch {return reply(503,{error:'Notiser kunde inte behandlas.'})}
@@ -110,6 +128,8 @@ Deno.serve(async request=>{
   if(!authorization?.startsWith('Bearer ')) return reply(401,{error:'Logga in för att fortsätta.'})
   const {data:{user},error:authError}=await service.auth.getUser(authorization.slice(7))
   if(authError||!user) return reply(401,{error:'Logga in för att fortsätta.'})
+  const active=await service.rpc('mat_active_actor',{actor:user.id})
+  if(active.data!==true) return reply(active.error?503:403,{error:active.error?'Medlemskapet kunde inte kontrolleras.':'Anslut till ett hushåll först.'})
   if(body?.mode==='config') return reply(200,{publicKey:vapidPrivate&&vapidSubject&&Deno.env.get('MATVALET_APP_URL')?vapidPublic:''})
   if(body?.mode==='ready'||body?.mode==='test') {
     if(body.mode==='test') {

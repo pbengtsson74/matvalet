@@ -1,6 +1,8 @@
-# Bengtssons Matval – v1.0.0, etapp 1
+# Matvalet
 
-Bengtssons Matval låter familjen rösta på veckans middagar. Appen skapar en gemensam matsedel och summerar ingredienserna i en handlingslista. Gränssnittet är på svenska, priserna anges i SEK och veckor räknas enligt ISO i tidszonen Europe/Stockholm.
+Planera, laga och handla tillsammans. Se [designbeslut och uppgradering av installerade appar](DESIGN.md#matvalet-v110).
+
+Matvalet låter familjen rösta på veckans middagar. Appen skapar en gemensam matsedel och summerar ingredienserna i en handlingslista. Gränssnittet är på svenska, priserna anges i SEK och veckor räknas enligt ISO i tidszonen Europe/Stockholm.
 
 [Etapp 2: prisunderlag, migration och sluttest](ETAPP-2.md)
 [Design, bildkällor och manuell testchecklista](DESIGN.md)
