@@ -39,6 +39,7 @@ jobs:
                   assert hashlib.sha256((folder / path).read_bytes()).hexdigest() == digest, path
           PYTHON
           node scripts/verify-staging-pages.mjs "$site/staging"
+      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
           path: ${{ runner.temp }}/matvalet-pages
