@@ -25,7 +25,7 @@ const parseInput = (text:string) => text.split(/[,\n]+/).map(x=>x.trim()).filter
 const lower = (s:string) => s.charAt(0).toLowerCase()+s.slice(1)
 const themeModes = ['system','light','dark'] as const
 type Theme = typeof themeModes[number]
-const stagingInvite = isStaging && new URLSearchParams(location.hash.slice(1)).get('type') === 'invite'
+const stagingPasswordLink = isStaging && ['invite','recovery'].includes(new URLSearchParams(location.hash.slice(1)).get('type')??'')
 const legacyOnboarding=import.meta.env.DEV&&import.meta.env.VITE_OPEN_SIGNUP==='true'
 const invitationCode=(value:string)=>value.trim().match(/(?:^|[#&]invite=)([a-f0-9]{48})(?:&|$)/i)?.[1]?.toLowerCase()
 const inviteKey = storagePrefix + '-invite'
@@ -76,7 +76,7 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
   const [busy,setBusy]=useState(false)
   const [password,setPassword]=useState('')
   const [register,setRegister]=useState(false)
-  const [initialPassword,setInitialPassword]=useState(stagingInvite)
+  const [initialPassword,setInitialPassword]=useState(stagingPasswordLink)
   const code=invitationCode(token)
   const verified=details?.code===code?details?.invite:undefined
   useEffect(()=>{
@@ -1044,6 +1044,7 @@ function App() {
   useEffect(()=>{
     if(!supabase) return
     const {data}=supabase.auth.onAuthStateChange((event,session)=>{
+      if(isStaging&&event==='USER_UPDATED') return
       if(!session) {
         if(event==='SIGNED_OUT') {
           sessionStorage.removeItem(inviteKey); localStorage.removeItem(themeKey); setTheme('system')
