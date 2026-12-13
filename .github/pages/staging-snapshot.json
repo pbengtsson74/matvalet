@@ -1,9 +1,9 @@
 {
   "origin": "https://pbengtsson74.github.io/matvalet/staging/",
-  "revision": "84d1ec614275e1f32d9e47935f30c2f07a71c7f5",
+  "revision": "96d18e8a41639bc4ee0740ef9910c1e8bbf3ba17",
   "files": {
     "apple-touch-icon.png": "e4ec28ca6cfe66ea26e2a50064ac68ad61abab764fb4cc14cc1f66c29154b5e3",
-    "assets/index-CuCfZP4s.js": "4e8da5e2cd97ed551eccc1aa5530a61193d42f6d504da1ee3d3654585700dcea",
+    "assets/index-DlS1pw98.js": "b2c57ff92eaf9b4edcc739b2c9071643edc7bf89418c0b12e0cd4aacfd68045e",
     "assets/index-fgb6btvA.css": "0d521fc8192b71233dfbd7ec161929a173445382390aa5c27c4a8953982c4cd0",
     "brand-mark.svg": "ae22ecee10d351109eea7804d61428f65bf6f2782bef1ab8e82a0c337accf0c4",
     "favicon.ico": "ad1e75cbb2046fc38bc1351ef86937dd209b414a84bff497e7cece24a866d44f",
@@ -22,8 +22,8 @@
     "icon-192.png": "40a0707c148b91b0af1351e49608a5c8fff712135f6eb9113718018c66db6e00",
     "icon-512.png": "96b3849e4e93143baa3c31ac7d1106d6270f3ec906c215efcda61a9e131573dd",
     "icon-maskable-512.png": "13a6e83ebe4b2e907f5238e6cf9138dbfb8100350ffe3de7d259b392f22a15d2",
-    "index.html": "d014fd55e11858f09537ed1c7de49c1e88cfd9dc67224dd40a51a49b1c5e03d9",
+    "index.html": "8cd967739d13e92be871d11cc5650fcc38dd6453f69b72cfe44f76fc98084793",
     "manifest.webmanifest": "8cdf019e55ced68e8f76995e936ba6fc094432532b04a4a8405714858fc75fed",
-    "sw.js": "33fc66a37fcda60e768f36da850cb3dea3035920b52d028059d969e7c37e3ac5"
+    "sw.js": "36a6447ac46ff28556243860e07dbe9808278157dc356766636e85a52ffbebbf"
   }
 }

@@ -21,25 +21,23 @@ jobs:
           ref: b5ee2003b9890f4773b011124b6cfb872d6ffc2d
           path: .pages-preview
           persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - name: Bygg staging med verifierad produktionskopia
-        env:
-          VITE_SUPABASE_URL: https://xwuuwqkiqlntxjepmawg.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+      - name: Paketera verifierade återställningskopior
         run: |
-          case "$VITE_SUPABASE_PUBLISHABLE_KEY" in
-            sb_publishable_?*) ;;
-            *) echo "::error::Staging behöver en publik Supabase-nyckel."; exit 1 ;;
-          esac
           site="$RUNNER_TEMP/matvalet-pages"
-          node scripts/stage-current-pages.mjs "$site"
+          mkdir -p "$site/staging"
+          cp -R .github/recovery-pages/production/. "$site/"
+          cp -R .github/recovery-pages/staging/. "$site/staging/"
           bash scripts/stage-pages-preview.sh "$site" .pages-preview
-          npx vite build --mode staging --outDir "$site/staging"
+          python3 - "$site" <<'PYTHON'
+          import hashlib, json, sys
+          from pathlib import Path
+
+          site = Path(sys.argv[1])
+          for name, folder in (('production', site), ('staging', site / 'staging')):
+              snapshot = json.loads(Path(f'.github/pages/{name}-snapshot.json').read_text())
+              for path, digest in snapshot['files'].items():
+                  assert hashlib.sha256((folder / path).read_bytes()).hexdigest() == digest, path
+          PYTHON
           node scripts/verify-staging-pages.mjs "$site/staging"
       - uses: actions/upload-pages-artifact@v4
         with:
