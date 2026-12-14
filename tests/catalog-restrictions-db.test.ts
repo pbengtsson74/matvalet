@@ -92,15 +92,17 @@ it('använder aktuella begränsningar vid receptbyte, omplanering och fastställ
   await expect(published(replan,[coded(blocked),coded(safe)])).rejects.toThrow(/allergier eller uteslutningar/)
 })
 
-it('tillämpar samma spärrar även på det schemalagda anspråket',async()=>{
+it('blockerar ett schemalagt anspråk vid rätt tid och tillämpar spärrarna vid manuell generering',async()=>{
   const next=mealDate(current,7)
   await db.query(`insert into public.mat_schedule(family,config)
     select family,jsonb_set(public.mat_default_schedule(),'{generate}',jsonb_build_object(
       'enabled',true,'day',extract(isodow from now() at time zone 'Europe/Stockholm')::int-1,
       'time',to_char(now() at time zone 'Europe/Stockholm','HH24:MI')))
     from public.members where user_id=$1`,[admin])
-  const scheduled=await query<CatalogClaim>(db,'service_role',null,
-    'select public.mat_claim_for_week($1,false,false,$2,true) value',[admin,next])
-  expect(scheduled.settings.exclude).toContain('bönor')
-  await expect(published(scheduled,[coded(blocked),coded(safe)])).rejects.toThrow(/allergier eller uteslutningar/)
+  expect(await query(db,'service_role',null,
+    'select public.mat_claim_for_week($1,false,false,$2,true) value',[admin,next])).toBeNull()
+  const manual=await query<CatalogClaim>(db,'service_role',null,
+    'select public.mat_claim_for_week($1,true,false,$2,false) value',[admin,next])
+  expect(manual.settings.exclude).toContain('bönor')
+  await expect(published(manual,[coded(blocked),coded(safe)])).rejects.toThrow(/allergier eller uteslutningar/)
 })

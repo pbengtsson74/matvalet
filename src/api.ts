@@ -54,13 +54,12 @@ function readExample(): Example {
   const saved=localStorage.getItem(dataKey)
   if(!saved) {
     const state=emptyExample()
-    if(isPreview) {
-      state.name=previewHome()?.admin??state.name
-      const previous=dayKey(weekAt(),-7)
-      state.weeks[previous]=getExampleWeek(state,previous,true)
-      const current=weekAt()
-      state.weeks[current]=getExampleWeek(state,current,true)
-    }
+    if(isPreview) state.name=previewHome()?.admin??state.name
+    // Start the local demo with a sample week and a sample archive.
+    const current=weekAt(new Date(),state.settings.release)
+    const previous=dayKey(current,-7)
+    state.weeks[previous]=getExampleWeek(state,previous,true)
+    state.weeks[current]=getExampleWeek(state,current,true)
     return state
   }
   try {
@@ -216,7 +215,7 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
   const state=readExample()
   const currentStart=weekAt(new Date(),state.settings.release)
   const start=requested?mondayOf(requested):currentStart
-  const week=getExampleWeek(state,start,!isPreview)
+  const week=getExampleWeek(state,start)
   const plan=exampleDays(state,week,start)
   if(week.status==='paused') {
     plan.pausedDays=plan.plannedDays
@@ -235,7 +234,6 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
     return entry?[{id:'favorite-'+group,day:-1,slot:0,recipe:{...pilotRecipe(entry,entry.recipe.portions),dishGroup:group}}]:[]
   })
   const history=new Map([[dayKey(currentStart,-14),'paused']])
-  if(!isPreview) history.set(dayKey(currentStart,-7),'ready')
   for(const [date,value] of Object.entries(state.weeks)) if(value.status==='ready'||value.archivedPlans?.length) history.set(date,'ready')
   for(const date of state.pauses) if(date<currentStart&&!history.has(mondayOf(date))) history.set(mondayOf(date),'paused')
   const available=visibleOffers(state,week,start)
@@ -370,7 +368,7 @@ function exampleCommand(action:string,data:Record<string,unknown>):CommandResult
     return result
   }
   const start=typeof data.start==='string'?mondayOf(data.start):weekAt(new Date(),state.settings.release)
-  const week=getExampleWeek(state,start,!isPreview)
+  const week=getExampleWeek(state,start)
   const active=exampleDays(state,week,start).activeDays
   const saveWeek=!['demoPrices','settings','preferences'].includes(action)
   if(saveWeek) state.weeks[start]=week
@@ -480,7 +478,7 @@ export const proposalVersion = (proposals:Proposal[]) => proposals.map(p=>p.id).
 function generateExample(requested?:string,change?:RecipeChange) {
   const state=readExample()
   const start=requested?mondayOf(requested):weekAt(new Date(),state.settings.release)
-  const week=getExampleWeek(state,start,!isPreview)
+  const week=getExampleWeek(state,start)
   if(isPreview&&change?.version!==undefined&&change.version!==proposalVersion(visibleOffers(state,week,start))) {
     throw new Error('Veckans förslag har ändrats i en annan flik. Försök igen när vyn har uppdaterats.')
   }
