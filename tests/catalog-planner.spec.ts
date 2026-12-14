@@ -87,7 +87,19 @@ test('samtidiga flikar kan inte ersätta veckans redan skapade förslag',async({
   try {
     await other.goto(page.url())
     const generate=(view:Page)=>view.getByRole('button',{name:'Generera matförslag'})
-    await Promise.all([generate(page).click(),generate(other).click()])
+    await expect(generate(page)).toBeVisible()
+    await expect(generate(other)).toBeVisible()
+    const release=await page.evaluateHandle(()=>new Promise<()=>void>((ready,reject)=>{
+      const key='bengtssons-preview-example-v1'
+      // Queue both browser actions before the first can hide the other's button.
+      void navigator.locks.request(key,()=>new Promise<void>(unlock=>ready(unlock))).catch(reject)
+    }))
+    try {
+      await Promise.all([generate(page).click(),generate(other).click()])
+    } finally {
+      await release.evaluate(unlock=>unlock())
+      await release.dispose()
+    }
     const choices=(view:Page)=>recipeChoices(view).evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label')))
     await expect.poll(()=>choices(other)).toHaveLength(2)
     expect(await choices(page)).toEqual(await choices(other))
