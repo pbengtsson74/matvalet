@@ -86,7 +86,7 @@ export function normalizeReceptApi(value:unknown, slug:string, expiresAt:string)
 }
 
 export function receptApiRetention(value:string|undefined) {
-  const days=value===undefined?14:Number(value)
+  const days=value===undefined?21:Number(value)
   return Number.isInteger(days)&&days>=1&&days<=30?days:0
 }
 

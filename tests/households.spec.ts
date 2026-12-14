@@ -109,6 +109,8 @@ test('syntetiska hushåll skapas, bjuder in och återkallar åtkomst',async({pag
   await expect(memberHousehold.getByText('Pilothushållet redigerat',{exact:true})).toBeVisible()
   await member.goto(new URL('#settings',preview).href)
   await expect(memberHousehold.getByText('Pilotmedlem (du)')).toBeVisible()
+  await member.getByRole('button',{name:'Mina val',exact:true}).click()
+  await member.getByRole('button',{name:'Generera matförslag'}).click()
   await vote(member,1)
   await owner.getByRole('button',{name:'Mina val',exact:true}).click()
   await expect(owner.getByText('0 av 4 dagar valda')).toBeVisible()

@@ -29,7 +29,7 @@ it('normaliserar fyra portioner och kräver granskade mängder, allergenfält, r
     {ingredients:[{...record.ingredients[0],amount:null},record.ingredients[1]]}]){
     expect(normalizeReceptApi({...record,...patch},slug,expires())).toBeUndefined()
   }
-  expect(receptApiRetention(undefined)).toBe(14)
+  expect(receptApiRetention(undefined)).toBe(21)
   expect(receptApiRetention('30')).toBe(30)
   expect(receptApiRetention('31')).toBe(0)
 })

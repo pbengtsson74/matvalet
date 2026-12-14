@@ -21,13 +21,22 @@ export function noticeMessage(kind:Notice, remaining=0, ready=false) {
   switch(kind) {
     case 'generate':return {title:'Vad ska vi äta nästa vecka?',body:'Nästa veckas matförslag väntar på dig. Rösta på dina favoriter!',view:'vote'}
     case 'tuesday':return {title:'Har du glömt att rösta?',body:'Du har ännu inte bekräftat dina matval inför nästa vecka.',view:'vote'}
-    case 'ready':return {title:'Nästa veckas matsedel är klar!',body:'Båda har röstat. Handlingslistan är redo.',view:'shop'}
+    case 'ready':return {title:'Matsedeln är klar!',body:'Handlingslistan är redo.',view:'shop'}
     case 'shopping':if(ready) return {title:'Dags att handla!',body:`Det finns fortfarande ${remaining} varor kvar på nästa veckas handlingslista.`,view:'shop'}
   }
   return {title:'Dags att bestämma matsedeln!',body:kind==='shopping'?'Bekräfta dina matval inför nästa vecka.':'Bekräfta dina matval så att vi hinner handla imorgon.',view:'vote'}
 }
 
-export function nextPlanningWeek(at=new Date()) {
+export function calendarWeek(at=new Date()) {
   const local=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',dateStyle:'short'}).format(at)
-  return dateAt(mondayOf(local),7).toISOString().slice(0,10)
+  return mondayOf(local)
+}
+
+export function nextPlanningWeek(at=new Date()) {
+  return dateAt(calendarWeek(at),7).toISOString().slice(0,10)
+}
+
+export function canPlan(start:string,at=new Date()) {
+  const monday=calendarWeek(at)
+  return [7,14].some(offset=>dateAt(monday,offset).toISOString().slice(0,10)===start)
 }

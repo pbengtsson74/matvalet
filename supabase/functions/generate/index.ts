@@ -39,8 +39,8 @@ async function maintainReceptApi() {
 }
 
 async function externalRecipes(start:string) {
-  const end = Date.parse(start)+7*86400000
-  if(!Number.isFinite(end)||end>=Date.now()+retention*86400000||!receptEnabled||(await service.rpc('mat_receptapi_ready')).data!==true) return []
+  const end = Date.parse(start)+7*86400000-3600000
+  if(!Number.isFinite(end)||end>Date.now()+retention*86400000||!receptEnabled||(await service.rpc('mat_receptapi_ready')).data!==true) return []
   try {
     const recipes=await receptApi.recipes(retention,Math.random,async slug=>{
       const {error}=await service.rpc('mat_receptapi_cleanup',{removed:[slug]})
@@ -49,7 +49,7 @@ async function externalRecipes(start:string) {
       read:async term=>(await service.rpc('mat_receptapi_cache_read',{term})).data,
       write:async(term,recipes)=>{await service.rpc('mat_receptapi_cache_write',{term,recipes,hours:cacheHours})},
     }:undefined)
-    return recipes.filter(recipe=>Date.parse(recipe.external?.expiresAt??'')>end)
+    return recipes.filter(recipe=>Date.parse(recipe.external?.expiresAt??'')>=end)
   } catch(error) {
     if(error instanceof ReceptApiError&&error.status===401) await service.rpc('mat_receptapi_cleanup',{purge_all:true})
     return []
@@ -175,27 +175,14 @@ Deno.serve(async request=>{
       return reply(body.mode==='test'&&!sent?409:200,{sent})
     } catch {return reply(503,{error:'Notiser kunde inte behandlas.'})}
   }
-  const requested=typeof body?.requested==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(body.requested)?body.requested:null
-  if(body?.manual!==true) return reply(400,{error:'Välj manuell generering i veckovyn.'})
-  const args={actor:user.id,manual:true,has_ai:false}
-  const scoped=body?.change!==undefined
-  if(scoped&&(!requested||!body.change||typeof body.change!=='object')) return reply(400,{error:'Ogiltig receptändring.'})
-  const replan=body?.change?.replan
-  if(replan!==undefined&&(replan?.confirmed!==true||typeof replan.ackPurchased!=='boolean'
-    ||body.change.day!==undefined||body.change.slot!==undefined||body.change.exclusions!==undefined)) {
-    return reply(400,{error:'Bekräfta omplaneringen av veckan.'})
-  }
-  const {data,error}=replan
-    ?await service.rpc('mat_claim_week_plan',{...args,requested,scheduled:false,
-      change_day:null,change_slot:null,exclusions:null,replan_ack:replan.ackPurchased})
-    :scoped
-      ?await service.rpc('mat_claim_recipes',{...args,requested,scheduled:false,
-        change_day:body.change.day??null,change_slot:body.change.slot??null,exclusions:body.change.exclusions??null})
-      :requested
-        ?await service.rpc('mat_claim_for_week',{...args,requested,scheduled:false})
-        :await service.rpc('mat_claim',args)
+  if(body?.manual!==true||body.change!==undefined) return reply(400,{error:'Veckans matförslag kan bara skapas en gång.'})
+  const requested=body.requested??null
+  if(requested!==null&&(typeof requested!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(requested))) return reply(400,{error:'Ogiltig planeringsvecka.'})
+  const {data,error}=await service.rpc('mat_claim_for_week',{
+    actor:user.id,manual:true,has_ai:false,requested,scheduled:false,
+  })
   if(error) return reply(403,{error:error.code==='P0001'?error.message:'Du har inte behörighet att skapa förslag.'})
-  if(!data) return reply(409,{error:'Veckans förslag kan inte ändras just nu. Kontrollera veckans status.'})
+  if(!data) return reply(409,{error:'Veckans förslag kan inte skapas just nu. Kontrollera veckans status.'})
   const result=await publish(data as Claim)
   return reply(result.status,result.body)
 })

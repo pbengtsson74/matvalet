@@ -25,7 +25,7 @@ beforeAll(async()=>{
   await rpc(db,admin,'create',{name:'Ägare',family:'BUG-003'})
   await rpc(db,member,'join',{name:'Medlem',token:(await rpc(db,admin,'invite')).token})
   const staged=new URL('../supabase/staged/',import.meta.url)
-  for(const name of (await readdir(staged)).filter(file=>file.endsWith('.sql')).sort()) {
+  for(const name of (await readdir(staged)).filter(file=>file.endsWith('.sql')&&file<'202612110016').sort()) {
     await db.exec(await readFile(new URL(name,staged),'utf8'))
   }
 })

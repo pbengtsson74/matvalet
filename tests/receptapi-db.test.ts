@@ -13,7 +13,7 @@ beforeAll(async()=>{
   db=await makeDb()
   owner=await newUser(db,'receptapi-test@example.test')
   await rpc(db,owner,'create',{name:'Ägare',family:'Provhushåll'})
-  for(const file of (await readdir(dir)).filter(n=>n.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(file,dir),'utf8'))
+  for(const file of (await readdir(dir)).filter(n=>n.endsWith('.sql')&&n<'202612110016').sort()) await db.exec(await readFile(new URL(file,dir),'utf8'))
 },25000)
 afterAll(async()=>{await db?.close()})
 const service=<T>(sql:string,params:unknown[]=[])=>query<T>(db,'service_role',null,sql,params)

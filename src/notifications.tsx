@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Bell } from 'lucide-react'
 import { demo, supabase, type Snapshot } from './api'
-import { dateAt, days } from '../supabase/functions/_shared/domain.ts'
+import { days } from '../supabase/functions/_shared/domain.ts'
 import { defaultSchedule, nextPlanningWeek, noticeLabels, noticeMessage, notices, slots, type Notice, type Schedule, type Slot } from '../supabase/functions/_shared/schedule.ts'
 import { previewIsAdmin } from './households-preview'
 import { isPreview, previewViewer, scheduleKey } from './runtime'
@@ -9,10 +9,6 @@ import { isPreview, previewViewer, scheduleKey } from './runtime'
 type Config = {schedule:Schedule;kinds:Notice[];endpoints:string[]}
 const key=scheduleKey
 const defaults=():Config=>({schedule:defaultSchedule,kinds:[...notices],endpoints:[]})
-export function canPlan(start:string) {
-  const next=nextPlanningWeek()
-  return start>=dateAt(next,-7).toISOString().slice(0,10)&&start<=dateAt(next,721).toISOString().slice(0,10)
-}
 async function configure(input:Record<string,unknown>={}):Promise<Config> {
   if(!supabase) {
     if(isPreview&&input.config!==undefined&&!previewIsAdmin()) throw new Error('Bara administratören kan ändra hushållets schema.')

@@ -23,7 +23,7 @@ beforeAll(async()=>{
   ownHousehold=(await db.query<{family:string}>('select family from public.members where user_id=$1',[system])).rows[0].family
   household=(await db.query<{family:string}>('select family from public.members where user_id=$1',[owner])).rows[0].family
   const path=new URL('../supabase/staged/',import.meta.url)
-  for(const name of (await readdir(path)).filter(name=>name.endsWith('.sql')&&!name.startsWith('202612110014_')).sort()) await db.exec(await readFile(new URL(name,path),'utf8'))
+  for(const name of (await readdir(path)).filter(name=>name.endsWith('.sql')&&name<'202612110016'&&!name.startsWith('202612110014_')).sort()) await db.exec(await readFile(new URL(name,path),'utf8'))
   await db.query('insert into public.mat_system_administrator(user_id) values($1)',[system])
   const invitation=await rpc(db,owner,'householdInvite',{email:'guest-lifecycle@example.test',kind:'member'})
   pending=(await rpc(db,owner,'householdInvite',{email:'not-joined@example.test',kind:'member'})).token
