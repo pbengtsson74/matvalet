@@ -200,7 +200,7 @@ function RecipeMeta({recipe, portions=recipe.portions}: {recipe:Proposal['recipe
 }
 function WeekHeader({state, photo}: {state:Snapshot;photo?:Proposal['recipe']}) {
   const done=state.members.find(member=>member.id===state.me)?.done
-  const status=state.status==='paused'?'Planeringsuppehåll':state.status==='ready'?'Matsedeln är klar':state.status==='open'?(done?'Dina val är sparade':'Valet är öppet'):state.status==='generating'?'Förbereder förslag':'Väntar på förslag'
+  const status=state.status==='paused'?'Planeringsuppehåll':state.status==='ready'?'Matsedeln är klar':state.status==='open'?(done?'Dina val är sparade':'Valet är öppet'):state.status==='generating'?'Förbereder förslag':state.status==='closed'?'Röstningen är stängd':'Väntar på förslag'
   return <header className="week-hero">
     {photo&&<div className="hero-photo"><FoodPhoto recipe={photo}/></div>}
     <div className="hero-copy"><div className="hero-status"><span/>{status}</div><h1>Vad ska vi äta?</h1>
@@ -1073,7 +1073,7 @@ function App() {
     const onHash=()=>{
       if(isPreview) setPreviewInvite(invitationCode(location.hash))
       const next=location.hash.slice(1)
-      if(validView(next)){setView(next);setRequested(readWeekParameter());setArchive(undefined);setRevision(undefined);setRecipe(undefined);scrollOnNavigate()}
+      if(validView(next)){setView(next);setRequested(readWeekParameter()??(next==='vote'?nextPlanningWeek():undefined));setArchive(undefined);setRevision(undefined);setRecipe(undefined);scrollOnNavigate()}
     }
     window.addEventListener('hashchange',onHash)
     return ()=>window.removeEventListener('hashchange',onHash)

@@ -116,7 +116,8 @@ it('fastställer ensamhushållet direkt och respekterar hoppade dagar och pausad
 
 it('använder endast ägarens kompletta val och lämnar utslagsrösten orörd vid manuellt fastställande',async()=>{
   expect(await publish(db,(await claim(member,later))!)).toBe(true)
-  await choose(member,later,1)
+  const tentative=(await state(member,later)).proposals.find(p=>p.day===0&&p.slot===1)!
+  await vote(member,later,0,tentative.id)
   await expect(rpc(db,member,'close',{start:later,confirmed:true})).rejects.toThrow(/ägaren/)
   await expect(rpc(db,owner,'close',{start:later,confirmed:true})).rejects.toThrow(/varje aktiv dag/)
   await choose(owner,later,0)
@@ -128,7 +129,8 @@ it('använder endast ägarens kompletta val och lämnar utslagsrösten orörd vi
   await query(db,'authenticated',member,'select public.mat_notification_settings(null,null,$1,null) value',[device])
   await rpc(db,owner,'close',{start:later,confirmed:true})
   const noticeRows=(await db.query("select kind,start_on::text from public.mat_take_notices('ready',$1,null)",[owner])).rows
-  expect(noticeRows).toEqual([{kind:'ready',start_on:later}])
+  expect(noticeRows).toHaveLength(2)
+  expect(noticeRows).toEqual(expect.arrayContaining([{kind:'ready',start_on:next},{kind:'ready',start_on:later}]))
   expect((await db.query("select kind from public.mat_take_notices('ready',$1,null)",[owner])).rows).toEqual([])
   const ready=await state(owner,later)
   expect(ready.meals.map(m=>m.proposal)).toEqual(Object.values(before.votes))

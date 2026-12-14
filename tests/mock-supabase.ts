@@ -68,7 +68,7 @@ createServer(async(req,res)=>{
       return respond(200,{status:c?'open':'unchanged'})
     }
     if(url.pathname==='/test/archive'){
-      await db.query("update public.weeks set start_on=start_on-7 where family=(select family from public.members where user_id=$1)",[actor])
+      await db.query("update public.weeks set start_on=date_trunc('week',now() at time zone 'Europe/Stockholm')::date-7 where family=(select family from public.members where user_id=$1)",[actor])
       return respond(200,{})
     }
     return respond(404,{})

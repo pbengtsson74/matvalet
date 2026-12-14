@@ -157,7 +157,6 @@ test('en sparad session förnyas på nytt och en återkallad refresh-token leder
   await register(page,'Session')
   await page.getByLabel('Familjenamn').fill('Sessionsfamilj')
   await page.getByRole('button',{name:'Fortsätt'}).click()
-  await page.getByRole('button',{name:'Generera matförslag',exact:true}).click()
   await expect(page.getByRole('heading',{name:'Röstningen är stängd'})).toBeVisible()
   const url=page.url()
   const saved=await page.context().storageState()
