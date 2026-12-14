@@ -7,21 +7,54 @@ import type { PriceBook } from '../_shared/pricing.ts'
 import { createClient } from '@supabase/supabase-js'
 import { corsHeaders } from '@supabase/supabase-js/cors'
 import { fallback } from '../_shared/recipes.ts'
-import { generateWithAI, type Claim } from '../_shared/ai.ts'
+import type { Claim } from '../_shared/claim.ts'
+import { receptApiCacheHours, receptApiClient, ReceptApiError, receptApiRetention } from '../_shared/receptapi.ts'
 
 const url = Deno.env.get('SUPABASE_URL')!
 const stagingCatalogOnly = new URL(url).hostname === 'xwuuwqkiqlntxjepmawg.supabase.co'
 const allowedOrigin = stagingCatalogOnly ? 'https://pbengtsson74.github.io' : Deno.env.get('MATVALET_ORIGIN')
 const service = createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false}})
-const account = Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? ''
-const token = Deno.env.get('CLOUDFLARE_AI_TOKEN') ?? ''
 const primat = !stagingCatalogOnly && Deno.env.get('MATVALET_PRIMAT_ENABLED')==='true' ? Deno.env.get('PRIMAT_API_KEY')??'' : ''
 
 const cronSecret = Deno.env.get('MATVALET_CRON_SECRET') ?? ''
 const vapidPublic = Deno.env.get('MATVALET_VAPID_PUBLIC') ?? ''
 const vapidPrivate = Deno.env.get('MATVALET_VAPID_PRIVATE') ?? ''
 const vapidSubject = Deno.env.get('MATVALET_VAPID_SUBJECT') ?? ''
-const hasAI = !stagingCatalogOnly && /^[a-f0-9]{32}$/i.test(account)&&!!token
+const retention = receptApiRetention(Deno.env.get('RECEPTAPI_RETENTION_DAYS'))
+const cacheHours = receptApiCacheHours(Deno.env.get('RECEPTAPI_CACHE_HOURS'))
+const receptKey = Deno.env.get('RECEPTAPI_KEY') ?? ''
+const receptEnabled = !!retention && !!receptKey && Deno.env.get('RECEPTAPI_RETENTION_READY')==='true'
+const receptApi = receptApiClient(receptKey,async pool=>(await service.rpc('mat_receptapi_reserve',{pool})).data===true)
+async function maintainReceptApi() {
+  await service.rpc('mat_receptapi_cleanup',{purge_all:!receptEnabled})
+  if(!receptEnabled) return
+  const {data:since}=await service.rpc('mat_receptapi_begin_maintenance')
+  if(typeof since!=='string') return
+  try {
+    const removed=await receptApi.removed(since)
+    await service.rpc('mat_receptapi_cleanup',{removed,complete:true})
+  } catch(error) {
+    if(error instanceof ReceptApiError&&error.status===401) await service.rpc('mat_receptapi_cleanup',{purge_all:true})
+  }
+}
+
+async function externalRecipes(start:string) {
+  const end = Date.parse(start)+7*86400000
+  if(!Number.isFinite(end)||end>=Date.now()+retention*86400000||!receptEnabled||(await service.rpc('mat_receptapi_ready')).data!==true) return []
+  try {
+    const recipes=await receptApi.recipes(retention,Math.random,async slug=>{
+      const {error}=await service.rpc('mat_receptapi_cleanup',{removed:[slug]})
+      if(error) throw new Error('Borttaget recept kunde inte rensas.')
+    },cacheHours?{
+      read:async term=>(await service.rpc('mat_receptapi_cache_read',{term})).data,
+      write:async(term,recipes)=>{await service.rpc('mat_receptapi_cache_write',{term,recipes,hours:cacheHours})},
+    }:undefined)
+    return recipes.filter(recipe=>Date.parse(recipe.external?.expiresAt??'')>end)
+  } catch(error) {
+    if(error instanceof ReceptApiError&&error.status===401) await service.rpc('mat_receptapi_cleanup',{purge_all:true})
+    return []
+  }
+}
 
 async function publish(claim:Claim) {
   const priceRefresh=primat&&!claim.mealLimits?(await service.rpc('mat_claim_price_refresh',{enabled:true})).data:null
@@ -32,7 +65,8 @@ async function publish(claim:Claim) {
       await service.rpc('mat_publish_prices',{token:priceRefresh.lease,data:prices})
     } catch { /* Continue with the last known price book. */ }
   }
-  let source = 'reserve'
+  const source = 'reserve'
+  let reservePlan: (()=>Recipe[])|undefined
   let recipes:Recipe[]|undefined
   try {
     if(stagingCatalogOnly&&!claim.mealLimits) throw new Error('Katalogens planeringsregler saknas.')
@@ -41,12 +75,14 @@ async function publish(claim:Claim) {
       const favorites=new Set((claim.ratings??[]).filter(entry=>entry.label==='favorite')
         .flatMap(entry=>dishGroupOf({name:entry.name})??[]))
       const slots=claim.settings.days.flatMap(day=>Array.from({length:claim.settings.options},(_,slot)=>({day,slot})))
-      recipes=planRecipes({settings:claim.settings,preferences:claim.prefs,history,favorites,
-        slots,kept:claim.catalogKept,limits:claim.mealLimits}).map(({recipe})=>({
+      const plan=(external:Recipe[]=[])=>planRecipes({settings:claim.settings,preferences:claim.prefs,history,favorites,
+        slots,kept:claim.catalogKept,limits:claim.mealLimits,external}).map(({recipe})=>({
         ...recipe,allergenKeys:classifyRestrictions(recipe).keys,
       }))
-    } else if (claim.useAI) {
-      try { recipes = await generateWithAI(claim,{account,token},fetch,prices); source='ai' } catch { /* use the curated collection */ }
+      const external=await externalRecipes(claim.start)
+      reservePlan=()=>plan()
+      try { recipes=plan(external) }
+      catch(error) { if(!external.length) throw error; recipes=reservePlan() }
     }
     recipes ??= fallback(claim.settings,claim.prefs,claim.history,claim.start,prices,claim.randomize)
   } catch (problem) {
@@ -56,19 +92,22 @@ async function publish(claim:Claim) {
     await service.rpc('mat_publish',{lease_id:claim.lease,origin:'reserve',config:claim.settings,recipes_json:[],failure:message})
     return {status:200,body:{status:'waiting',error:message}}
   }
-  if(claim.settings.budget) {
-    const prepared=recipes
+  const store=(batch:Recipe[])=>{
     const options=claim.settings.options
-    recipes=claim.settings.days.flatMap((_,index)=>prepared.slice(index*options,(index+1)*options)
-      .sort((a,b)=>Number(b.price<=35)-Number(a.price<=35)))
+    const ordered=claim.settings.budget?claim.settings.days.flatMap((_,index)=>batch
+      .slice(index*options,(index+1)*options).sort((a,b)=>Number(b.price<=35)-Number(a.price<=35))):batch
+    return service.rpc('mat_publish',{lease_id:claim.lease,origin:source,config:claim.settings,recipes_json:ordered})
   }
-  const published = await service.rpc('mat_publish',{lease_id:claim.lease,origin:source,config:claim.settings,recipes_json:recipes})
+  let published = await store(recipes)
+  if(published.error&&recipes.some(recipe=>recipe.external)&&reservePlan){
+    try {recipes=reservePlan();published=await store(recipes)} catch { /* Report the original failure below. */ }
+  }
   if (published.error) {
     const message=published.error.code==='P0001'?published.error.message:'Recepten gick inte att spara. Försök igen.'
     await service.rpc('mat_publish',{lease_id:claim.lease,origin:source,config:claim.settings,recipes_json:[],failure:message})
     return {status:409,body:{error:message}}
   }
-  return {status:200,body:{status:published.data?'open':'unchanged',source:claim.mealLimits?'catalog':source}}
+  return {status:200,body:{status:published.data?'open':'unchanged',source:recipes.some(recipe=>recipe.external)?'receptapi':claim.mealLimits?'catalog':source}}
 }
 
 async function deliver(mode:string, actor?:string, endpoint?:string) {
@@ -113,6 +152,9 @@ Deno.serve(async request=>{
   const body=await request.json().catch(()=>({}))
   if(body?.mode==='tick'||body?.mode==='ready-cron') {
     if(!cronSecret||request.headers.get('x-matvalet-cron')!==cronSecret) return reply(401,{error:'Obehörigt anrop.'})
+    if(body.mode==='tick') {
+      try { await maintainReceptApi() } catch { /* Notification delivery is independent. */ }
+    }
     try {return reply(200,{sent:await deliver(body.mode==='tick'?'tick':'ready')})}
     catch {return reply(503,{error:'Notiser kunde inte behandlas.'})}
   }
@@ -135,7 +177,7 @@ Deno.serve(async request=>{
   }
   const requested=typeof body?.requested==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(body.requested)?body.requested:null
   if(body?.manual!==true) return reply(400,{error:'Välj manuell generering i veckovyn.'})
-  const args={actor:user.id,manual:true,has_ai:hasAI}
+  const args={actor:user.id,manual:true,has_ai:false}
   const scoped=body?.change!==undefined
   if(scoped&&(!requested||!body.change||typeof body.change!=='object')) return reply(400,{error:'Ogiltig receptändring.'})
   const replan=body?.change?.replan

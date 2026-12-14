@@ -56,21 +56,6 @@ describe('generering',()=>{
   })
 })
 
-it('skickar ett schema och validerar det mockade Workers AI-svaret',async()=>{
-  const {generateWithAI}=await import('../supabase/functions/_shared/ai.ts')
-  const settings={...defaults,days:[0],options:2}
-  const fixtures=fallback(settings,[],[],'2026-12-14')
-  const c={lease:'test',start:'2026-12-14',settings,prefs:[{avoid:['alice@example.test'],allergies:[],favorites:[]}],history:[],signals:[],useAI:true}
-  const result=await generateWithAI(c,{account:'test',token:'test'},async(_url,options)=>{
-    expect(options?.body).toContain('"json_schema"')
-    expect(options?.body).not.toContain('alice@example.test')
-    const recipes=fixtures.map(recipe=>Object.fromEntries(Object.entries(recipe).filter(([key])=>key!=='pricing'&&key!=='price')))
-    return Response.json({success:true,result:{response:{recipes}}})
-  })
-  expect(result).toEqual(fixtures)
-  await expect(generateWithAI(c,{account:'test',token:'test'},async()=>new Response('',{status:429}))).rejects.toThrow()
-})
-
 it('utesluter mjölkprotein och ägg utan att behandla rostad eller lägg som allergener',async()=>{
   const {fits}=await import('../supabase/functions/_shared/recipes.ts')
   const profile={avoid:[],allergies:['ägg','mjölkprotein'],favorites:[]}

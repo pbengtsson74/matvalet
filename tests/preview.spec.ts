@@ -217,6 +217,8 @@ test('isolerad förhandsvisning visar rätt vecka, pauser, ursprunglig röst och
 test('simulerar veckans notiser i den isolerade förhandsvisningen',async({page})=>{
   await page.goto(process.env.MATVALET_PREVIEW_URL??'http://127.0.0.1:4174/matvalet/preview/')
   await settings(page)
+  const about=page.locator('section').filter({has:title(page,'Om Matvalet')})
+  await expect(about.getByRole('link',{name:'Data från ReceptAPI – receptapi.se'})).toHaveAttribute('href','https://receptapi.se/')
   const section=page.locator('section').filter({has:title(page,'Notiser och planering')})
   await expect(section.getByRole('group',{name:'Automatisk receptgenerering'})).toHaveCount(0)
   const simulate=(name:string)=>section.getByRole('button',{name,exact:true}).click()

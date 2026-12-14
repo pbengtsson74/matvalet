@@ -24,7 +24,7 @@ export interface Snapshot {
 }
 const url = isPreview ? undefined : import.meta.env.VITE_SUPABASE_URL
 const token = isPreview ? undefined : import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
-export const supabase = url && token ? createClient(url,token,{auth:{persistSession:true,autoRefreshToken:true,...(isStaging?{storageKey:'staging-matvalet-auth'}:{})}}) : null
+export const supabase = url && token ? createClient(url,token,{global:{fetch:(input,init)=>fetch(input,{...init,cache:'no-store'})},auth:{persistSession:true,autoRefreshToken:true,...(isStaging?{storageKey:'staging-matvalet-auth'}:{})}}) : null
 export const demo = !supabase
 const dataKey=exampleKeyForHousehold(previewHousehold)
 const favoriteMemberKey=dataKey+'-favorite-member'

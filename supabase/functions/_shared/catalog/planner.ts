@@ -1,8 +1,9 @@
+import { priceRecipe } from '../pricing.ts'
 import { acceptsOffers, allowsMeal, datedOffers, mealDate, type MealPlanLimits } from './meal-preferences.ts'
-import { canonical, type Preferences, type Proposal, type Recipe, type Settings } from '../domain.ts'
+import { canonical, scale, type Preferences, type Proposal, type Recipe, type Settings } from '../domain.ts'
 import { reserve } from '../recipes.ts'
 import { expandedRecipes } from './expanded-recipes.ts'
-import { approvedRecipes, catalog, pilotRecipe, restrictionMatches, type CatalogEntry } from './catalog.ts'
+import { approvedRecipes, catalog, classifyRestrictions, pilotRecipe, restrictionMatches, strictTerm, type CatalogEntry } from './catalog.ts'
 
 const reviewedAdditions = {
   'Ostgratinerad broccolipasta':'broccolipasta-gratang',
@@ -94,13 +95,21 @@ export class RecipeSelectionError extends Error {
 
 type Slot = Pick<Proposal,'day'|'slot'>
 export function planRecipes({
-  entries=planningCatalog,settings,preferences,history,favorites,slots,kept=[],replaced=[],limits,random=Math.random,
+  entries=planningCatalog,external=[],settings,preferences,history,favorites,slots,kept=[],replaced=[],limits,random=Math.random,
 }:{
-  entries?:CatalogEntry[];settings:Settings;preferences:Preferences[];history:Set<string>;favorites:Set<string>;slots:Slot[]
+  entries?:CatalogEntry[];external?:Recipe[];settings:Settings;preferences:Preferences[];history:Set<string>;favorites:Set<string>;slots:Slot[]
   kept?:Proposal[];replaced?:Proposal[];limits?:MealPlanLimits;random?:()=>number
 }) {
   const currentRestrictions=[...settings.exclude,...preferences.flatMap(p=>[...p.avoid,...p.allergies])]
+  const externalBlocked=(recipe:Recipe)=> {
+    if(!recipe.external||Date.parse(recipe.external.expiresAt)<=Date.now()) return true
+    const {text}=classifyRestrictions({...recipe,ingredients:recipe.ingredients??[]})
+    const words=text.split(/[^\p{L}\p{M}]+/u)
+    return currentRestrictions.map(strictTerm).some(term=>term&&(recipe.external?.allergens.includes(term)
+      ||words.some(word=>word.startsWith(term))||(term.includes(' ')&&text.includes(term))))
+  }
   if(kept.some(({recipe})=>{
+    if(recipe.externalUnavailable||recipe.external) return externalBlocked(recipe)
     const entry=entries.find(candidate=>candidate.id===recipe.catalogId&&candidate.version===recipe.catalogVersion)
     return entry?restrictionMatches(entry,currentRestrictions).length>0
       :!!recipe.catalogId&&currentRestrictions.some(limit=>canonical(limit).length>0)
@@ -113,7 +122,10 @@ export function planRecipes({
     const group=dishGroupOf(p.recipe)
     return group?[group]:[]
   }))
-  const compatible=ingredientCompatible(entries,settings,preferences)
+  const portions=Math.max(1,settings.dinner+settings.boxes)
+  const compatible=[...external.filter((r):r is Recipe&{dishGroup:string}=>!!r.dishGroup&&!externalBlocked(r))
+    .map(r=>({...priceRecipe({...r,portions,ingredients:scale(r,portions)}),dishGroup:r.dishGroup})),
+    ...ingredientCompatible(entries,settings,preferences)]
   const eligible=compatible.filter(r=>withinTime(r,settings)&&withinPrice(r,settings))
   const availableInWeek=(r:typeof eligible[number])=>!used.has(r.dishGroup)&&(!history.has(r.dishGroup)||favorites.has(r.dishGroup))
   const allowed=eligible.filter(availableInWeek)
@@ -152,7 +164,7 @@ export function planRecipes({
     if(!candidates.length) return false
     const score=(r:typeof candidates[number])=>{
       const main=canonical(r.ingredients[0]?.name??r.category)
-      return random()*6 + (limits?.preferences[r.category]==='often'?2:0) + (favorites.has(r.dishGroup)?0.8:0) + (settings.budget&&r.price<=35?0.6:0)
+      return (r.external?20:0) + random()*6 + (limits?.preferences[r.category]==='often'?2:0) + (favorites.has(r.dishGroup)?0.8:0) + (settings.budget&&r.price<=35?0.6:0)
         - picked.reduce((sum,p)=>sum+(p.recipe.category===r.category?0.35:0)
           +(p.day===slot.day&&p.recipe.category===r.category?2:0)
           +(canonical(p.recipe.ingredients[0]?.name??p.recipe.category)===main?0.7:0),0)

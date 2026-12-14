@@ -1,3 +1,4 @@
+import { receptApiAttribution, receptApiHome } from '../supabase/functions/_shared/receptapi-source.ts'
 import { categoryLabels, frequencies, type MealPreferences } from '../supabase/functions/_shared/catalog/meal-preferences.ts'
 import React, { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -354,7 +355,7 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onChange,onWeek,hom
         <div className="recipe-list voting-recipes">{state.proposals.filter(p=>p.day===day).map(p=>{
           const selected=p.id===preferred
           return <article className={'recipe-card '+(selected?'selected':'')} key={p.id}>
-            <button type="button" className="recipe-choice" aria-pressed={selected} aria-label={'Välj '+p.recipe.name} disabled={busy} onClick={()=>void run('vote',{day,proposal:p.id})}>
+            <button type="button" className="recipe-choice" aria-pressed={selected} aria-label={'Välj '+p.recipe.name} disabled={busy||p.recipe.externalUnavailable} onClick={()=>void run('vote',{day,proposal:p.id})}>
               <FoodPhoto recipe={p.recipe}/>
               <div className="recipe-copy"><span className="category">{p.recipe.category}</span><h3>{p.recipe.name}</h3><p>{p.recipe.description}</p><RecipeMeta recipe={p.recipe}/><span className={'choice-pill'+(selected?' is-selected':'')}>{selected?<><Check size={16}/> Vald</>:'Välj'}</span></div>
             </button>
@@ -380,7 +381,7 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onChange,onWeek,hom
           :<button className="primary" disabled={!all||busy} onClick={()=>setConfirming(true)}>Bekräfta mina val <Check size={18}/></button>}</div>
     </>}
     {!home&&<ChoiceSummary state={state} onRecipe={onRecipe} onEdit={state.status==='open'?date=>{setEditing(true);goToDay(votingDays.indexOf(date))}:undefined}/>}
-    {state.source==='reserve'&&<div className="source-note"><Leaf size={17}/><span><strong>Reservrecept</strong> · Från receptsamlingen i Matvalet. Kostnaderna är uppskattningar.</span></div>}
+    {state.proposals.some(p=>p.recipe.external)?<p><ReceptApiCredit/></p>:state.source==='reserve'&&!state.proposals.some(p=>p.recipe.externalUnavailable)&&<div className="source-note"><Leaf size={17}/><span><strong>Reservrecept</strong> · Från receptsamlingen i Matvalet. Kostnaderna är uppskattningar.</span></div>}
     {state.source==='catalog'&&<div className="source-note"><Leaf size={17}/> Godkända recept från Matvalets katalog. Kostnaderna uppskattas med den interna prisboken.</div>}
     {state.status==='open'&&state.error&&<p role="status">{state.error}</p>}
     <PriceNote proposals={state.proposals}/>
@@ -441,7 +442,7 @@ function MenuView({state,busy,run,onRecipe,onVote,onArchive,onReplan,onRevision}
           <p className="result-note">{modified?'Ändrad · Ursprungligt val: '+original.recipe.name+' · ':''}{m.reason}{m.decider?' · '+(state.members.find(v=>v.id===m.decider)?.name??'Familjemedlem'):''}</p>
           {state.results.length>0&&<details className="result-details"><summary>Visa röster</summary>{state.results.filter(v=>v.day===m.day).map(v=><div key={v.user}>{state.members.find(u=>u.id===v.user)?.name} · {state.proposals.find(pr=>pr.id===v.proposal)?.recipe.name}</div>)}</details>}
         </div><div className="meal-actions"><FavoriteButton p={p} state={state} busy={busy} run={run}/><button className="text-button" onClick={()=>onRecipe(p,m.portions)}>Visa recept <ChevronRight size={15}/></button>{!ended&&!state.archived&&!state.replanning&&<button className="text-button quiet" onClick={()=>{setReplacement(p.id);setEditing(m.day)}}>Byt rätt</button>}</div></article>
-      })}</div>{state.source==='reserve'&&<div className="source-note"><Leaf size={17}/> Veckans matsedel kommer från reservrecepten i Matvalet.</div>}</>}
+      })}</div>{state.proposals.some(p=>p.recipe.external)?<p><ReceptApiCredit/></p>:state.source==='reserve'&&!state.proposals.some(p=>p.recipe.externalUnavailable)&&<div className="source-note"><Leaf size={17}/> Veckans matsedel kommer från reservrecepten i Matvalet.</div>}</>}
     {state.pausedDays?.length?<p className="pause-note">Överhoppade dagar: {state.pausedDays.map(d=>days[d]).join(', ')}</p>:null}
     {onArchive&&<ChoiceSummary state={state} onRecipe={onRecipe} historical/>}
     <PriceNote proposals={state.proposals.filter(p=>state.meals.some(m=>m.proposal===p.id))}/>
@@ -478,6 +479,10 @@ function HistoryView({state,onWeek}: {state:Snapshot;onWeek:(date:string)=>void}
   </>
 }
 
+function ReceptApiCredit() {
+  return <a href={receptApiHome} target="_blank" rel="noreferrer">{receptApiAttribution}</a>
+}
+
 function RecipeDialog({p,initial,state,busy,run,close}: {p:Proposal;initial:number;state:Snapshot;busy:boolean;run:Run;close:()=>void}) {
   const [portions,setPortions]=useState(initial)
   const [saving,setSaving]=useState(false)
@@ -485,23 +490,27 @@ function RecipeDialog({p,initial,state,busy,run,close}: {p:Proposal;initial:numb
   const entry=isPreview?planningCatalog.find(entry=>entry.id===p.recipe.catalogId&&entry.version===p.recipe.catalogVersion):undefined
   const allergens=entry?allergenReview(p.recipe.ingredients):undefined
   const weekOpen=dateAt(state.start,7).getTime()+12*3600000>Date.now()
+  if(p.recipe.externalUnavailable||p.recipe.external&&Date.parse(p.recipe.external.expiresAt)<=Date.now()) {
+    return <Modal title={p.recipe.name} close={close} recipe><h2>{p.recipe.name}</h2><p>Receptet är inte längre tillgängligt i Matvalet.</p></Modal>
+  }
   return <Modal title={p.recipe.name} close={close} recipe>
     <div className="recipe-cover"><FoodPhoto recipe={p.recipe}/></div>
     <div className="favorite-row"><h2>{p.recipe.name}</h2><FavoriteButton p={p} state={state} busy={busy} run={run}/></div><p>{p.recipe.description}</p>
+    {p.recipe.external&&<p><ReceptApiCredit/> · Ursprunglig källa <a href={p.recipe.external.source.url} target="_blank" rel="noreferrer">{p.recipe.external.source.name}</a></p>}
     <RecipeMeta recipe={p.recipe} portions={portions}/>
     <p className="recipe-price">Receptkostnad · ca {money(recipeCost(p.recipe,portions))}</p>
     <label className="portion-control">Portioner<input type="number" min={1} max={30} value={portions} onChange={e=>setPortions(Math.max(1,Math.min(30,Number(e.target.value))))}/></label>
     <h3>Ingredienser</h3>
-    <p className="allergy-note">Recepten kan innehålla allergener. Kontrollera alltid ingredienser och produktmärkning.{!isPreview&&' AI-genererade recept kan inte garanteras vara allergisäkra.'}</p>
+    <p className="allergy-note">{p.recipe.external?'Allergener är beräknade automatiskt och kan vara fel. Kontrollera alltid förpackningen.':'Recepten kan innehålla allergener. Kontrollera alltid ingredienser och produktmärkning.'}</p>
     <ul className="ingredients">{scale(p.recipe,portions).map((i,index)=><li key={index}><span>{i.name}</span><strong>{fmt.format(i.amount)} {i.unit}</strong></li>)}</ul>
     {winner&&weekOpen&&portions!==winner.portions&&<button className="secondary" disabled={busy} onClick={()=>setSaving(true)}>Spara {portions} portioner till matsedeln</button>}
     {saving&&<div className="inline-confirm"><p>Handlingslistan räknas om för hela familjen.</p><button className="primary" disabled={busy} onClick={async()=>{if(await run('portions',{day:p.day,proposal:p.id,expected:p.id,portions,confirmed:true})) setSaving(false)}}>Bekräfta</button><button className="text-button" onClick={()=>setSaving(false)}>Avbryt</button></div>}
     <h3>Gör så här</h3><ol className="cooking-steps">{p.recipe.steps.map((s,i)=><li key={i}>{s}</li>)}</ol>
     <details className="recipe-extra"><summary>Recept- och prisinformation</summary>
-      <p>{p.recipe.price<=35?'Budgetvänlig':'Högre prisnivå'} · {p.recipe.lunchbox?'Passar som matlåda':'Ät helst nylagat'}</p>
+      <p>{p.recipe.price<=35?'Budgetvänlig':'Högre prisnivå'}{p.recipe.lunchbox!==null&&' · '+(p.recipe.lunchbox?'Passar som matlåda':'Ät helst nylagat')}</p>
       {entry&&<p>Källa {sources[entry.source].name} · {sources[entry.source].license} · version {entry.version}</p>}
       {allergens&&<p>Innehåller {allergens.contains.join(', ')||'inga markerade allergener'}. Kontrollera produktmärkning{allergens.verify.length?' för '+allergens.verify.join(', '):''}.</p>}
-      {state.source==='reserve'&&<p>Reservrecept från receptsamlingen i Matvalet.</p>}
+      {state.source==='reserve'&&!p.recipe.external&&<p>Reservrecept från receptsamlingen i Matvalet.</p>}
       {p.recipe.pricing?<PriceNote proposals={[p]}/>:<p>Kostnaden är uppskattad för mängden som används. Hela förpackningar kan kosta mer.</p>}
     </details>
     {winner&&<div className="ratings"><h3>Vad tyckte du?</h3>{[['favorite','Favorit'],['like','Gillar'],['avoid','Vill inte äta igen']].filter(([value])=>!isPreview||value!=='favorite').map(([value,label])=><button className="secondary" key={value} aria-pressed={state.ratings[p.recipe.name]===value} disabled={busy} onClick={()=>void run('rate',{proposal:p.id,label:state.ratings[p.recipe.name]===value?null:value})}>{label}</button>)}</div>}
@@ -689,7 +698,6 @@ function SharedPlanning({state}: {state:Snapshot}) {
     isPreview?['Maxpris per portion',config.maxPerPortion?money(config.maxPerPortion):'Ingen övre gräns']:['Undvik upprepning',config.avoidWeeks+' veckor'],
     ['Uteslutna ingredienser',config.exclude.join(', ')||'Inga'],
     ['Budgetläge',config.budget?'På':'Av'],
-    ...(!isPreview?[['AI för matförslag',config.ai?'På':'Av']]:[]),
   ]
   return <section className="settings-card panel" aria-label="Gemensamma matval"><h2><CookingPot size={23}/> Gemensamma matval</h2>
     <p>Hushållets administratör kan ändra de gemensamma inställningarna.</p>
@@ -965,7 +973,7 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
         {!isPreview&&<label>Favoriträtter<input value={favorites} onChange={e=>setFavorites(e.target.value)} placeholder="Till exempel pannbiff, citronkyckling"/></label>}
         <label>Ingredienser och rätter att undvika<input value={avoid} onChange={e=>setAvoid(e.target.value)} placeholder="Till exempel svamp, falukorv"/></label>
         <label>Allergener och intoleranser<input value={allergies} onChange={e=>setAllergies(e.target.value)} placeholder="Till exempel mjölk, gluten"/></label>
-        <p className="form-note">Ange bara mat, med komma mellan varje post. Kontrollera alltid ingredienser och produktmärkning.{!isPreview&&' AI-genererade recept kan inte garanteras vara allergisäkra.'}</p>
+        <p className="form-note">Ange bara mat, med komma mellan varje post. Kontrollera alltid ingredienser och produktmärkning.</p>
         <button className="primary" disabled={busy}>Spara mina preferenser</button>
       </form>
     </section>
@@ -983,8 +991,6 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
         </div>
         <label>Uteslut ingredienser<input value={excluded} onChange={e=>setExcluded(e.target.value)}/></label>
         <label className="check-label"><input type="checkbox" checked={config.budget} onChange={e=>patch('budget',e.target.checked)}/> Budgetläge, prioritera cirka 35 kr per portion</label>
-        {!isPreview&&<><label className="check-label"><input type="checkbox" checked={config.ai} onChange={e=>patch('ai',e.target.checked)}/> Använd AI för matförslag när tjänsten är konfigurerad</label>
-        <p className="form-note">Matvalet skickar kända matpreferenser och tidigare maträttsnamn till Cloudflare Workers AI när AI är aktiverat. Skriv endast uppgifter om mat.</p></>}
         <button className="primary" disabled={busy}>Spara gemensamma inställningar</button>
       </form>
     </section>:<SharedPlanning state={state}/>}
@@ -992,11 +998,12 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
     {state.mealPreferences&&<MealPreferenceSettings saved={state.mealPreferences} admin={state.admin} busy={busy} run={run} notice={notice}/>}
     <section className="settings-card panel"><h2><Settings2 size={23}/> Utseende</h2><label>Tema<select value={theme} onChange={e=>setTheme(e.target.value as Theme)}><option value="system">Följ systemet</option><option value="light">Ljust</option><option value="dark">Mörkt</option></select></label></section>
     {state.admin&&<section className="settings-card panel"><h2><CalendarDays size={23}/> Veckans röstning</h2>
-      {isPreview?<p>Fastställda rätter spärras i kommande planering om ingen aktiv medlem har sparat dem som favorit.</p>:<p>{state.attempts} av 3 AI-försök använda den här veckan.</p>}
+      <p>Fastställda rätter spärras i kommande planering om ingen aktiv medlem har sparat dem som favorit.</p>
       {state.error&&<p role="status">{state.error}</p>}
       <div className="settings-actions"><button className="secondary" disabled={busy||!(state.canPlan??canPlan(state.start))||state.status==='paused'||state.status==='ready'||state.status==='generating'||Object.keys(state.votes).length>0} onClick={()=>setRegenerate(true)}>{state.status==='waiting'?'Generera matförslag':'Skapa nya förslag'}</button><button className="secondary" disabled={busy||state.status!=='open'} onClick={()=>setClosing(true)}>Avsluta röstningen</button></div>
     </section>}
     <section className="settings-card panel"><h2>Installera Matvalet</h2><p><strong>Android</strong> Öppna Chrome-menyn och välj Installera app eller Lägg till på startskärmen.</p><p><strong>iPhone</strong> Öppna i Safari, tryck på Dela och välj Lägg till på hemskärmen.</p></section>
+    <section className="settings-card panel"><h2>Om Matvalet</h2><p><ReceptApiCredit/></p></section>
     <Notifications state={state} notice={notice} onWeek={onWeek}/>
     <PlanningPause key={state.start} state={state} busy={busy} run={run} notice={notice} onWeek={onWeek}/>
     {demo&&!isPreview&&<section className="settings-card panel"><h2>Simulerat prisunderlag</h2><p>Prova uppdatering, äldre priser, reservvärden och API-avbrott med testdata.</p><div className="settings-actions">
@@ -1012,7 +1019,7 @@ function SettingsView({state,busy,run,theme,setTheme,onGenerate,onMenu,notice,on
       <p>Börja om med en ny syntetisk omröstning. Sparade testveckor och uppehåll rensas i den här webbläsaren.</p><button className="secondary" disabled={busy} onClick={()=>void run('reset').then(result=>{if(result)notice('Förhandsvisningen återställdes.')})}>Återställ förhandsvisningen</button></section>}
     {!demo&&<button className="text-button quiet" disabled={busy} onClick={()=>void disconnectPush().finally(()=>supabase?.auth.signOut())}>Logga ut</button>}
     {closing&&<Modal title="Avsluta röstningen" close={()=>setClosing(false)}><h2>Avsluta röstningen?</h2><p>Matsedeln skapas från de val som finns. Dagar utan röster får ett automatiskt valt alternativ.</p><div className="dialog-actions"><button className="secondary" onClick={()=>setClosing(false)}>Avbryt</button><button className="primary" disabled={busy} onClick={async()=>{if(await run('close',{confirmed:true})){setClosing(false);onMenu()}}}>Avsluta och skapa matsedel</button></div></Modal>}
-    {regenerate&&<Modal title="Skapa nya förslag" close={()=>setRegenerate(false)}><h2>Skapa nya förslag?</h2><p>Det går att ersätta förslagen innan någon har röstat. {!isPreview&&'Ett AI-anrop räknas som ett av veckans försök.'}</p><div className="dialog-actions"><button className="secondary" onClick={()=>setRegenerate(false)}>Avbryt</button><button className="primary" onClick={()=>{setRegenerate(false);onGenerate()}}>Skapa förslag</button></div></Modal>}
+    {regenerate&&<Modal title="Skapa nya förslag" close={()=>setRegenerate(false)}><h2>Skapa nya förslag?</h2><p>Det går att ersätta förslagen innan någon har röstat.</p><div className="dialog-actions"><button className="secondary" onClick={()=>setRegenerate(false)}>Avbryt</button><button className="primary" onClick={()=>{setRegenerate(false);onGenerate()}}>Skapa förslag</button></div></Modal>}
   </>
 }
 
