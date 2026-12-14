@@ -9,6 +9,10 @@ async function register(page:Page,name:string) {
   await page.getByRole('button',{name:'Skapa konto',exact:true}).click()
   await page.getByLabel('Visningsnamn').fill(name)
 }
+async function navToMenu(page:Page) {
+  await page.getByRole('navigation').getByRole('button',{name:'Hem'}).click()
+  await expect(page.getByRole('heading',{name:'Matsedel',exact:true})).toBeVisible()
+}
 async function vote(page:Page,index:number) {
   for(let i=0;i<4;i++){
     await page.locator('.voting-recipes').getByRole('button',{name:/^Välj /}).nth(index).click()
@@ -133,6 +137,21 @@ test('två konton röstar, delar uppdaterad handlingslista och öppnar historik 
   await expect(bob.getByText('Havrekex',{exact:true})).toBeVisible({timeout:8000})
   await page.getByRole('navigation').getByRole('button',{name:'Handla'}).click()
   await expect(page.getByText('Ändrad mängd').first()).toBeVisible()
+  await navToMenu(page)
+  await navToMenu(bob)
+  const custom=page.getByRole('button',{name:'Eget middagsval',exact:true}).first()
+  await expect(bob.getByRole('button',{name:'Eget middagsval',exact:true})).toHaveCount(0)
+  await custom.click()
+  await page.getByRole('dialog').getByRole('button',{name:'Avbryt'}).click()
+  await expect(page.getByRole('heading',{name:replacement,exact:true})).toBeVisible()
+  await custom.click()
+  await page.getByRole('button',{name:'Bekräfta eget val'}).click()
+  await expect(bob.getByRole('heading',{name:'Eget val',exact:true})).toBeVisible({timeout:10000})
+  await expect(page.getByText('Ofullständig delsumma · 3 av 4 middagar ingår')).toBeVisible()
+  await page.getByRole('button',{name:'Ändra eget val'}).click()
+  await page.getByLabel('Maträttsnamn (valfritt)',{exact:true}).fill('Middag hos vänner')
+  await page.getByRole('button',{name:'Bekräfta eget val'}).click()
+  await expect(page.getByRole('heading',{name:'Middag hos vänner'})).toBeVisible()
   const session=await bob.evaluate(()=>JSON.parse(localStorage.getItem('sb-127-auth-token')??Object.entries(localStorage).find(([key])=>key.endsWith('-auth-token'))?.[1]??'{}'))
   const response=await bob.request.post('http://127.0.0.1:54329/test/archive',{headers:{authorization:'Bearer '+session.access_token}})
   expect(response.ok()).toBe(true)

@@ -421,8 +421,21 @@ function exampleCommand(action:string,data:Record<string,unknown>):CommandResult
       if(testPerson()==='guest') state.guestPreferences=data.preferences as Preferences
       else {state.preferences=data.preferences as Preferences;state.name=String(data.name)}
       break
+    case 'customDinner': {
+      const current=week.meals.find(meal=>meal.day===data.day)
+      if(member!=='you'||data.confirmed!==true||week.status!=='ready'||start<calendarWeek()||!current||!active.includes(current.day))
+        throw new Error('Bara hushållets ägare kan bekräfta ett eget middagsval på en fastställd middag.')
+      if(data.expected!==current.proposal||data.expectedName!==(current.customName??null))
+        throw new Error('Matsedeln har ändrats. Öppna middagen igen.')
+      const customName=String(data.name??'').trim()||'Eget val'
+      if(customName.length>80) throw new Error('Använd högst 80 tecken i maträttsnamnet.')
+      week.meals=week.meals.map(meal=>meal===current?{...meal,customName}:meal)
+      if(!current.customName) week.items=groceries(week.meals,week.proposals,week.items,true)
+      break
+    }
     case 'replace':
     case 'portions':
+      if(week.meals.some(meal=>meal.day===data.day&&meal.customName)) throw new Error('Ett eget middagsval kan inte bytas tillbaka till ett recept.')
       if(week.status!=='ready'||!week.proposals.some(p=>p.id===data.proposal&&p.day===data.day))
         throw new Error('Rätten finns inte i den här veckans matsedel.')
       if(isPreview&&typeof data.expected==='string'&&!week.meals.some(m=>m.day===data.day&&m.proposal===data.expected))
@@ -450,7 +463,20 @@ function exampleCommand(action:string,data:Record<string,unknown>):CommandResult
       break
     }
     case 'add': week.items.push({...data as unknown as Ingredient,key:'manual:'+crypto.randomUUID(),manual:true}); break
-    case 'item': week.items=week.items.map(i=>i.key===data.key?{...i,...data.patch as Partial<Item>}:i); break
+    case 'item': {
+      const item=week.items.find(i=>i.key===data.key&&!i.deleted)
+      if(!item) throw new Error('Varan har redan tagits bort.')
+      const patch=data.patch as Partial<Item>
+      const expected=data.expected as Partial<Item>|undefined
+      if(item.manual&&expected&&(expected.name!==item.name||expected.amount!==item.amount||expected.unit!==item.unit||expected.group!==item.group))
+        throw new Error('Varan har ändrats. Öppna den igen.')
+      const changed=(patch.name!==undefined&&patch.name!==item.name)||(patch.amount!==undefined&&patch.amount!==item.amount)||(patch.unit!==undefined&&patch.unit!==item.unit)
+      const updated={...item,...patch,...(!item.manual&&changed?{checked:false,home:false}:{})}
+      if(updated.carriedPurchased&&!updated.checked) updated.deleted=true
+      if(!updated.checked) {delete updated.purchasedAmount;delete updated.purchasedUnit}
+      week.items=week.items.map(i=>i===item?updated:i)
+      break
+    }
     default: throw new Error('Åtgärden kräver ett anslutet familjekonto.')
   }
   writeExample(state)

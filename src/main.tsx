@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { ArrowLeft, ArrowRight, Bell, BookOpen, RefreshCw, CalendarDays, Coins, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, CookingPot, Heart, History, House, Leaf, ListChecks, LoaderCircle, Plus, Settings as Gear, Settings2, ShoppingBasket, UsersRound, Utensils, X } from 'lucide-react'
 import { archivedPlan, command, demo, generate, snapshot, supabase, type CommandResult, type Snapshot } from './api'
 import { dateAt, days, groups, isoWeek, mondayOf, scale, units, type Item, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
-import { priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.ts'
+import { mealEstimate, priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.ts'
 import { fallbackFood, foodImage } from './food'
 import { listsokList, storeList } from './store-export'
 import { canPlan, nextPlanningWeek } from '../supabase/functions/_shared/schedule.ts'
@@ -266,13 +266,13 @@ function ChoiceSummary({state,onEdit,onRecipe,historical=false}: {state:Snapshot
         const winner=state.proposals.find(p=>p.id===winningId)
         const canEdit=!!onEdit&&!paused&&state.proposals.some(p=>p.day===day)
         if(current&&meal&&!paused) return <li key={day} className="panel choice-day choice-day-final">
-          <FoodPhoto recipe={current.recipe}/>
+          {!meal.customName&&<FoodPhoto recipe={current.recipe}/>}
           <div className="choice-detail">
             <span className="choice-weekday">{days[day]}</span>
-            <h3>{current.recipe.name}</h3>
-            <RecipeMeta recipe={current.recipe} portions={meal.portions}/>
+            <h3>{meal.customName??current.recipe.name}</h3>
+            {meal.customName?<p>Eget middagsval · Okänt pris</p>:<RecipeMeta recipe={current.recipe} portions={meal.portions}/>}
             {winningId&&current.id!==winningId&&<small>Ändrad efter omröstning</small>}
-            <button className="text-button" onClick={()=>onRecipe(current,meal.portions)}>Visa recept</button>
+            {!meal.customName&&<button className="text-button" onClick={()=>onRecipe(current,meal.portions)}>Visa recept</button>}
           </div>
           <details className="choice-vote-details">
             <summary>Röstningsdetaljer</summary>
@@ -397,39 +397,48 @@ function MenuView({state,busy,run,onRecipe,onVote,onArchive,onRevision}: {state:
   const [replacement,setReplacement]=useState('')
   const dayProposals=state.proposals.filter(p=>p.day===editing)
   const currentProposal=state.meals.find(meal=>meal.day===editing)?.proposal
-  const total=state.meals.reduce((sum,meal)=>{
-    const proposal=state.proposals.find(p=>p.id===meal.proposal)
-    return sum+(proposal?recipeCost(proposal.recipe,meal.portions):0)
-  },0)
+  const [custom,setCustom]=useState<Snapshot['meals'][number]>()
+  const [customName,setCustomName]=useState('')
+  const estimate=mealEstimate(state.meals,state.proposals)
   const today=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeZone:'Europe/Stockholm'}).format(new Date())
   const active=state.start===state.currentStart
   const ended=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeZone:'Europe/Stockholm'}).format(dateAt(state.start,6))<today
   return <>
     <PageTitle label={state.archived?'Tidigare planering':active?'Veckans plan':ended?'Avslutad vecka':'Tidigare plan'} title="Matsedel" description="Veckans valda middagar, recept och uppskattade kostnad." aside={<WeekPill start={state.start}/>}/>
     {!state.meals.length?<Empty icon={<CalendarDays/>} title={state.status==='paused'?'Planeringsuppehåll':'Matsedeln är inte klar än'} description={state.status==='paused'?'De överhoppade dagarna visas i veckans översikt.':'Matsedeln visas när familjens röstning är avslutad.'}><button className="primary" onClick={onVote}>Till röstningen <ArrowRight size={16}/></button></Empty>
-      :<><div className="menu-total panel"><span><CalendarDays size={22}/> Veckans uppskattade kostnad</span><strong>ca {money(total)}</strong></div>
+      :<><div className="menu-total panel"><span><CalendarDays size={22}/> {estimate.known===estimate.count?'Veckans uppskattade kostnad':`Ofullständig delsumma · ${estimate.known} av ${estimate.count} middagar ingår`}</span><strong>{estimate.known?'ca '+money(estimate.total):'Okänt pris'}</strong></div>
       <div className="recipe-list">{state.meals.map(m=>{
         const p=state.proposals.find(p=>p.id===m.proposal)
         if(!p) return null
         const original=state.proposals.find(p=>p.id===m.original)
         const modified=!!original&&original.id!==p.id
         const isToday=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeZone:'Europe/Stockholm'}).format(dateAt(state.start,m.day))===today
-        return <article className={'meal-card panel '+(isToday?'today':'')} key={m.day}><FoodPhoto recipe={p.recipe}/><div className="recipe-copy">
+        return <article className={'meal-card panel '+(isToday?'today':'')} key={m.day}>{!m.customName&&<FoodPhoto recipe={p.recipe}/>}<div className="recipe-copy">
           <div className="category">{days[m.day]} · {dateFmt.format(dateAt(state.start,m.day))}{isToday?' · Idag':''}</div>
-          <h3>{p.recipe.name}</h3><RecipeMeta recipe={p.recipe} portions={m.portions}/>
+          <h3>{m.customName??p.recipe.name}</h3>{m.customName?<p>Eget middagsval · Okänt pris</p>:<RecipeMeta recipe={p.recipe} portions={m.portions}/>}
           <p className="result-note">{modified?'Ändrad · Ursprungligt val: '+original.recipe.name+' · ':''}{m.reason}{m.decider?' · '+(state.members.find(v=>v.id===m.decider)?.name??'Familjemedlem'):''}</p>
           {state.results.length>0&&<details className="result-details"><summary>Visa röster</summary>{state.results.filter(v=>v.day===m.day).map(v=><div key={v.user}>{state.members.find(u=>u.id===v.user)?.name} · {state.proposals.find(pr=>pr.id===v.proposal)?.recipe.name}</div>)}</details>}
-        </div><div className="meal-actions"><FavoriteButton p={p} state={state} busy={busy} run={run}/><button className="text-button" onClick={()=>onRecipe(p,m.portions)}>Visa recept <ChevronRight size={15}/></button>{!ended&&!state.archived&&!state.replanning&&<button className="text-button quiet" onClick={()=>{setReplacement(p.id);setEditing(m.day)}}>Byt rätt</button>}</div></article>
+        </div><div className="meal-actions">{!m.customName&&<><FavoriteButton p={p} state={state} busy={busy} run={run}/><button className="text-button" onClick={()=>onRecipe(p,m.portions)}>Visa recept <ChevronRight size={15}/></button>{!ended&&!state.archived&&!state.replanning&&<button className="text-button quiet" onClick={()=>{setReplacement(p.id);setEditing(m.day)}}>Byt rätt</button>}</>}
+          {state.admin&&state.status==='ready'&&!ended&&!state.archived&&!state.replanning&&!state.pausedDays?.includes(m.day)&&
+            <button className="text-button quiet" disabled={busy} onClick={()=>{setCustom(m);setCustomName(m.customName??'')}}>{m.customName?'Ändra eget val':'Eget middagsval'}</button>}
+        </div></article>
       })}</div>{state.proposals.some(p=>p.recipe.external)?<p><ReceptApiCredit/></p>:state.source==='reserve'&&!state.proposals.some(p=>p.recipe.externalUnavailable)&&<div className="source-note"><Leaf size={17}/> Veckans matsedel kommer från reservrecepten i Matvalet.</div>}</>}
     {state.pausedDays?.length?<p className="pause-note">Överhoppade dagar: {state.pausedDays.map(d=>days[d]).join(', ')}</p>:null}
     {onArchive&&<ChoiceSummary state={state} onRecipe={onRecipe} historical/>}
-    <PriceNote proposals={state.proposals.filter(p=>state.meals.some(m=>m.proposal===p.id))}/>
+    <PriceNote proposals={state.proposals.filter(p=>state.meals.some(m=>!m.customName&&m.proposal===p.id))}/>
     {onArchive&&<button className="secondary archive-back" onClick={onArchive}><ArrowLeft size={17}/> Till veckohistoriken</button>}
     {onArchive&&!state.archived&&!!state.archivedPlans?.length&&<section className="history panel" aria-label="Tidigare planeringar">
       <h2>Tidigare planeringar</h2>{state.archivedPlans.map((plan,index)=><button className="history-row" key={plan.id} onClick={()=>onRevision(plan.id)}>
         Tidigare planering {state.archivedPlans!.length-index} · {dateFmt.format(new Date(plan.savedAt))} <ChevronRight size={16}/>
       </button>)}
     </section>}
+    {custom&&<Modal title="Eget middagsval" close={()=>setCustom(undefined)}>
+      <h2>{custom.customName?'Ändra eget val':'Eget middagsval'} för {lower(days[custom.day])}</h2>
+      <p>{custom.customName?'Det nya namnet visas för båda medlemmarna.':'Ingredienser för den här middagen räknas bort från handlingslistan. Det tidigare receptet kan inte återställas.'}</p>
+      <label>Maträttsnamn (valfritt)<input maxLength={80} placeholder="Eget val" value={customName} onChange={e=>setCustomName(e.target.value)}/></label>
+      <div className="dialog-actions"><button className="secondary" onClick={()=>setCustom(undefined)}>Avbryt</button>
+        <button className="primary" disabled={busy} onClick={async()=>{if(await run('customDinner',{day:custom.day,name:customName,confirmed:true,expected:custom.proposal,expectedName:custom.customName??null}))setCustom(undefined)}}>Bekräfta eget val</button></div>
+    </Modal>}
     {editing!==undefined&&<Modal title="Byt maträtt" close={()=>setEditing(undefined)}><h2>Byt rätt för {lower(days[editing])}</h2><p>Familjens matsedel och handlingslista uppdateras när du sparar. Kontrollera alltid receptets ingredienser och produktmärkning vid allergi.</p>
       <label>Maträtt<select value={replacement} onChange={e=>setReplacement(e.target.value)}>{dayProposals.map(p=><option key={p.id} value={p.id}>{p.recipe.name}</option>)}</select></label>
       <div className="dialog-actions"><button className="secondary" onClick={()=>setEditing(undefined)}>Avbryt</button><button className="primary" disabled={busy||currentProposal===replacement} onClick={async()=>{if(await run('replace',{day:editing,proposal:replacement,expected:currentProposal,confirmed:true})) setEditing(undefined)}}>Spara ändring</button></div>
@@ -453,7 +462,7 @@ function ReceptApiCredit() {
 function RecipeDialog({p,initial,state,busy,run,close}: {p:Proposal;initial:number;state:Snapshot;busy:boolean;run:Run;close:()=>void}) {
   const [portions,setPortions]=useState(initial)
   const [saving,setSaving]=useState(false)
-  const winner=state.archived?undefined:state.meals.find(m=>m.proposal===p.id)
+  const winner=state.archived?undefined:state.meals.find(m=>!m.customName&&m.proposal===p.id)
   const entry=isPreview?planningCatalog.find(entry=>entry.id===p.recipe.catalogId&&entry.version===p.recipe.catalogVersion):undefined
   const allergens=entry?allergenReview(p.recipe.ingredients):undefined
   const weekOpen=dateAt(state.start,7).getTime()+12*3600000>Date.now()
@@ -495,6 +504,7 @@ function ShopView({state,busy,run,onMenu,onWeek,notice}: {state:Snapshot;busy:bo
   const [name,setName]=useState('')
   const [unit,setUnit]=useState('st')
   const [group,setGroup]=useState(groups[7])
+  const estimate=mealEstimate(state.meals,state.proposals)
   const items=state.items.filter(i=>!i.deleted)
   const visible=items.filter(i=>!hide||(!i.checked&&!i.home))
   const exportText=exporting?storeList(items,onlyRemaining):''
@@ -518,25 +528,22 @@ function ShopView({state,busy,run,onMenu,onWeek,notice}: {state:Snapshot;busy:bo
     <div className="vote-title"><h1>Handlingslista</h1><WeekNavigation state={state} onWeek={onWeek}/></div>
     {state.status==='ready'&&<section className="shop-overview panel" aria-label="Veckans inköp">
       <div><ShoppingBasket size={20}/><span><strong>{items.length} varor</strong><small>{items.filter(i=>!i.checked&&!i.home).length} kvar att köpa</small></span></div>
-      <div><Coins size={20}/><span><strong>ca {money(state.meals.reduce((total,meal)=>{
-        const recipe=state.proposals.find(proposal=>proposal.id===meal.proposal)?.recipe
-        return total+(recipe?recipeCost(recipe,meal.portions):0)
-      },0))}</strong><small>Beräknad receptkostnad</small></span></div>
+      <div><Coins size={20}/><span><strong>{estimate.known?'ca '+money(estimate.total):'Okänt pris'}</strong><small>{estimate.known===estimate.count?'Beräknad receptkostnad':`Ofullständig delsumma · ${estimate.known} av ${estimate.count} middagar ingår`}</small></span></div>
     </section>}
-    {state.status!=='ready'?<Empty icon={<ShoppingBasket/>} title={state.status==='paused'?'Inga inköp planerade':'Handlingslistan väntar'} description={state.status==='paused'?'Veckan är pausad och inga ingredienser behöver handlas.':'När matsedeln är klar samlas ingredienserna automatiskt här.'}><button className="primary" onClick={onMenu}>Till matsedeln <ArrowRight size={16}/></button></Empty>:
-      <><div className="shop-tools"><label className="check-label"><input type="checkbox" checked={hide} onChange={e=>setHide(e.target.checked)}/> Dölj klara varor</label><div><button className="secondary" onClick={()=>void copy()}><Copy size={17}/> Kopiera</button><button className="primary" onClick={()=>{setAmount('1');setName('');setAdding(true)}}><Plus size={19}/> Lägg till</button></div></div>
+    {state.status!=='ready'&&!items.length&&<Empty icon={<ShoppingBasket/>} title={state.status==='paused'?'Inga inköp planerade':'Handlingslistan väntar'} description="Du kan lägga till egna varor redan nu."><button className="secondary" onClick={onMenu}>Till matsedeln <ArrowRight size={16}/></button></Empty>}
+    <div className="shop-tools"><label className="check-label"><input type="checkbox" checked={hide} onChange={e=>setHide(e.target.checked)}/> Dölj klara varor</label><div><button className="secondary" onClick={()=>void copy()}><Copy size={17}/> Kopiera</button><button className="primary" onClick={()=>{setAmount('1');setName('');setUnit('st');setGroup(groups[7]);setAdding(true)}}><Plus size={19}/> Lägg till</button></div></div>
       {items.length>0&&<button className="secondary store-export-button" onClick={()=>{setCopyStatus('');setExporting(true)}}>Handla hos Willys eller Coop</button>}
-      {visible.length===0&&<Empty icon={<CircleCheck/>} title="Inga varor att visa" description="Visa klara varor eller lägg till något på listan."/>}
+      {visible.length===0&&(state.status==='ready'||items.length>0)&&<Empty icon={<CircleCheck/>} title="Inga varor att visa" description="Visa klara varor eller lägg till något på listan."/>}
       <div className="shop-list">{groups.map(g=>{
         const list=visible.filter(i=>i.group===g)
         if(!list.length) return null
         return <section className="panel shop-group" key={g}><h2>{g}</h2>{list.map(i=><div className={'shop-row '+(i.checked?'complete':i.home?'at-home':'')} key={i.key}>
-          <label className="check-label"><input type="checkbox" aria-label={'Bocka av '+i.name} checked={!!i.checked} disabled={busy} onChange={e=>void run('item',{key:i.key,patch:{checked:e.target.checked,home:false,changed:false}})}/><span>{i.name}{i.checked?<small>Köpt</small>:i.home&&<small>Finns hemma</small>}{i.changed&&<small>Ändrad mängd</small>}</span></label>
+          <label className="check-label"><input type="checkbox" aria-label={'Bocka av '+i.name} checked={!!i.checked} disabled={busy} onChange={e=>void run('item',{key:i.key,patch:{checked:e.target.checked,home:false,changed:false}})}/><span>{i.name}{i.manual&&<small>Manuell vara</small>}{i.checked?<small>Köpt</small>:i.home&&<small>Finns hemma</small>}{i.changed&&<small>Ändrad mängd</small>}{i.purchasedAmount!==undefined&&(i.purchasedAmount!==i.amount||i.purchasedUnit!==i.unit)&&<small>Inköpt: {fmt.format(i.purchasedAmount)} {i.purchasedUnit}</small>}</span></label>
           <button className="secondary shop-home" aria-label={'Hemma: '+i.name} aria-pressed={!!i.home} disabled={busy}
             onClick={()=>void run('item',{key:i.key,patch:{home:!i.home,checked:false,changed:false}})}><House size={14} aria-hidden="true"/> Hemma</button>
-          <button className="text-button" aria-label={'Ändra '+i.name} onClick={()=>{setAmount(String(i.amount));setEditing(i)}}>{fmt.format(i.amount)} {i.unit} <ChevronDown size={16}/></button>
+          <button className="text-button" aria-label={'Ändra '+i.name} onClick={()=>{setAmount(String(i.amount));setName(i.name);setUnit(i.unit);setGroup(i.group);setEditing(i)}}>{fmt.format(i.amount)} {i.unit} <ChevronDown size={16}/></button>
         </div>)}</section>
-      })}</div></>}
+      })}</div>
     {exporting&&<Modal title="Exportera till butik" close={()=>setExporting(false)}>
       <h2>Exportera till butik</h2>
       <p>Kopiera listan och öppna butiken för att söka efter varorna.</p>
@@ -561,12 +568,14 @@ function ShopView({state,busy,run,onMenu,onWeek,notice}: {state:Snapshot;busy:bo
       <h2>{adding?'Lägg till vara':editing?.name}</h2>
       <form onSubmit={async e=>{
         e.preventDefault()
-        const updated=adding?await run('add',{name,amount:Number(amount),unit,group}):await run('item',{key:editing?.key,patch:{amount:Number(amount)}})
+        const fields={name,amount:Number(amount),unit,group}
+        const expected=editing?.manual?{name:editing.name,amount:editing.amount,unit:editing.unit,group:editing.group}:undefined
+        const updated=adding?await run('add',fields):await run('item',{key:editing?.key,expected,patch:editing?.manual?fields:{amount:Number(amount)}})
         if(updated){setAdding(false);setEditing(undefined)}
       }}>
-      {adding&&<label>Vara<input required maxLength={70} value={name} onChange={e=>setName(e.target.value)}/></label>}
-      <label>Mängd{editing?' ('+editing.unit+')':''}<input required type="number" min={0.01} max={10000} step="any" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
-      {adding&&<><label>Enhet<select value={unit} onChange={e=>setUnit(e.target.value)}>{units.map(u=><option key={u}>{u}</option>)}</select></label><label>Varugrupp<select value={group} onChange={e=>setGroup(e.target.value)}>{groups.map(g=><option key={g}>{g}</option>)}</select></label></>}
+      {(adding||editing?.manual)&&<label>Vara<input required maxLength={70} value={name} onChange={e=>setName(e.target.value)}/></label>}
+      <label>Mängd{editing&&!editing.manual?' ('+editing.unit+')':''}<input required type="number" min={0.01} max={10000} step="any" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+      {(adding||editing?.manual)&&<><label>Enhet<select value={unit} onChange={e=>setUnit(e.target.value)}>{units.map(u=><option key={u}>{u}</option>)}</select></label><label>Varugrupp<select value={group} onChange={e=>setGroup(e.target.value)}>{groups.map(g=><option key={g}>{g}</option>)}</select></label></>}
       <div className="dialog-actions"><button className="primary" disabled={busy}>Spara</button></div>
       </form>
       {editing&&<div className="edit-item-actions"><button className="text-button danger" disabled={busy} onClick={async()=>{if(await run('item',{key:editing.key,patch:{deleted:true}}))setEditing(undefined)}}>Ta bort vara</button></div>}
@@ -1064,6 +1073,16 @@ function App() {
     return ()=>{window.clearInterval(poll);document.removeEventListener('visibilitychange',update);window.removeEventListener('focus',update);window.removeEventListener('storage',update);window.removeEventListener('online',update)}
   // Refresh uses the current history selection.
   },[authenticated,target,view,archive])
+  useEffect(()=>{
+    const db=supabase
+    const family=state?.householdId
+    if(!db||!authenticated||!family) return
+    const channel=db.channel('household-updates:'+family)
+      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'mat_household_updates',filter:'family=eq.'+family},()=>void refresh())
+      .on('postgres_changes',{event:'INSERT',schema:'public',table:'mat_household_updates',filter:'family=eq.'+family},()=>void refresh())
+      .subscribe()
+    return ()=>{void db.removeChannel(channel)}
+  },[authenticated,state?.householdId])
   useEffect(()=>{
     if(!notice) return
     const id=window.setTimeout(()=>setNotice(''),4500)
