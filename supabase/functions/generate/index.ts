@@ -113,14 +113,6 @@ Deno.serve(async request=>{
   const body=await request.json().catch(()=>({}))
   if(body?.mode==='tick'||body?.mode==='ready-cron') {
     if(!cronSecret||request.headers.get('x-matvalet-cron')!==cronSecret) return reply(401,{error:'Obehörigt anrop.'})
-    if(body.mode==='tick') {
-      const targets=await service.rpc('mat_schedule_targets')
-      if(targets.error) return reply(503,{error:'Schemat kunde inte hämtas.'})
-      await Promise.all((Array.isArray(targets.data)?targets.data:[]).map(async (row:{actor:string;start_on:string})=>{
-        const {data}=await service.rpc('mat_claim_for_week',{actor:row.actor,manual:false,has_ai:hasAI,requested:row.start_on,scheduled:true})
-        if(data) await publish(data as Claim)
-      }))
-    }
     try {return reply(200,{sent:await deliver(body.mode==='tick'?'tick':'ready')})}
     catch {return reply(503,{error:'Notiser kunde inte behandlas.'})}
   }

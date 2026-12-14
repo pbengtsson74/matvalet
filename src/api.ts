@@ -1,12 +1,11 @@
-import { acceptsOffers, assertMeals, availableOffers, defaultMealPreferences, mealDate, ownerMealPreferences, validMealPreferences, type MealPreferences, type MealPlanLimits } from '../supabase/functions/_shared/catalog/meal-preferences.ts'
+import { assertMeals, availableOffers, defaultMealPreferences, mealDate, ownerMealPreferences, validMealPreferences, type MealPreferences, type MealPlanLimits } from '../supabase/functions/_shared/catalog/meal-preferences.ts'
 import { isSystemLifecycle, previewHome, previewIsAdmin, previewIsSystemAdmin, previewSystemCommand, type SystemOverview, previewViewerActive, previewPendingInvites, previewHouseholdCommand, type PendingInvite, type InvitationDetails } from './households-preview'
 import { createClient } from '@supabase/supabase-js'
 import { isPreview, isStaging, scheduleKey, exampleKeyForHousehold, previewHousehold } from './runtime'
 import { dateAt, decide, defaults, emptyPreferences, groceries, mondayOf, weekAt, type Ingredient, type Item, type Meal, type Preferences, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceRecipe, type PriceBook } from '../supabase/functions/_shared/pricing.ts'
-import { dishGroupOf, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError, type SelectionShortage } from '../supabase/functions/_shared/catalog/planner.ts'
+import { finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError, type SelectionShortage } from '../supabase/functions/_shared/catalog/planner.ts'
 import { pilotRecipe, restrictionMatches } from '../supabase/functions/_shared/catalog/catalog.ts'
-import { defaultSchedule, nextPlanningWeek, type Schedule } from '../supabase/functions/_shared/schedule.ts'
 import { fallback, fits, reserve } from '../supabase/functions/_shared/recipes.ts'
 
 export interface Snapshot {
@@ -58,7 +57,9 @@ function readExample(): Example {
     if(isPreview) {
       state.name=previewHome()?.admin??state.name
       const previous=dayKey(weekAt(),-7)
-      state.weeks[previous]=getExampleWeek(state,previous)
+      state.weeks[previous]=getExampleWeek(state,previous,true)
+      const current=weekAt()
+      state.weeks[current]=getExampleWeek(state,current,true)
     }
     return state
   }
@@ -193,44 +194,17 @@ function exampleVotes(week:ExampleWeek,guestId:string,adminId:string) {
   }
 }
 
-function refreshUnvotedExampleWeek(state:Example,week:ExampleWeek,start:string) {
-  if(week.status!=='open'||Object.values(week.ballots).some(votes=>Object.keys(votes).length)) return
-  const blocked=exampleHistory(state,start).groups
-  const favorites=householdFavorites(state,start)
-  const groups=week.proposals.map(p=>dishGroupOf(p.recipe))
-  if(acceptsOffers(weekLimits(state,start),week.proposals.filter(p=>exampleDays(state,week,start).activeDays.includes(p.day)))
-    &&week.proposals.every(p=>matchesRestrictions(state,week,p.recipe))
-    &&week.proposals.every(p=>p.recipe.catalogId)
-    && new Set(groups).size===groups.length
-    && groups.every(group=>group!==undefined&&(!blocked.has(group)||favorites.has(group)))) return
-  const fresh={...week,proposals:[],error:null}
-  fillExampleWeek(state,fresh,start)
-  week.shortage=fresh.shortage
-  if(fresh.error) week.error=fresh.error
-  else if(fresh.proposals.length) {week.proposals=fresh.proposals;week.error=null}
-}
-
-function localGenerationSlot():Schedule['generate'] {
-  try {
-    return (JSON.parse(localStorage.getItem(scheduleKey)??'null') as {schedule?:Schedule}|null)?.schedule?.generate??defaultSchedule.generate
-  } catch {return defaultSchedule.generate}
-}
-
-function getExampleWeek(state:Example,start:string,auto=true): ExampleWeek {
+function getExampleWeek(state:Example,start:string,seed=false): ExampleWeek {
   const current=weekAt(new Date(),state.settings.release)
-  if(state.weeks[start]) {
-    const week=state.weeks[start]
-    if(auto) {
-      if(isPreview&&week.proposals.length) refreshUnvotedExampleWeek(state,week,start)
-      fillExampleWeek(state,week,start)
-    }
-    return week
-  }
-  const week:ExampleWeek={settings:state.settings,ballots:{},done:[],status:'open',proposals:[],meals:[],items:[],error:null}
+  if(state.weeks[start]) return state.weeks[start]
+  const week:ExampleWeek={settings:state.settings,ballots:{},done:[],status:'waiting',proposals:[],meals:[],items:[],error:null}
   const previous=dayKey(current,-7)
   const pastPause=dayKey(current,-14)
   if(start===pastPause) return {...week,status:'paused'}
-  if(auto&&(start>=current||start===previous)) fillExampleWeek(state,week,start)
+  if(seed&&(start>=current||start===previous)) {
+    fillExampleWeek(state,week,start)
+    if(week.proposals.length) week.status='open'
+  }
   if(start===previous&&week.proposals.length) {
     week.ballots.you=Object.fromEntries(week.proposals.filter(p=>p.slot===0).map(p=>[p.day,p.id]))
     finalizeExample({...state},week,start)
@@ -242,23 +216,13 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
   const state=readExample()
   const currentStart=weekAt(new Date(),state.settings.release)
   const start=requested?mondayOf(requested):currentStart
-  const slot=isPreview?localGenerationSlot():defaultSchedule.generate
-  const next=nextPlanningWeek()
-  if(isPreview&&slot.enabled&&start!==next&&!state.weeks[next]) {
-    const now=new Date()
-    const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',dateStyle:'short'}).format(now)
-    const time=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',hour:'2-digit',minute:'2-digit'}).format(now)
-    const due=dayKey(next,slot.day-7)
-    if(date>due||date===due&&time>=slot.time) state.weeks[next]=getExampleWeek(state,next)
-  }
-  const week=getExampleWeek(state,start,slot.enabled||!isPreview)
+  const week=getExampleWeek(state,start,!isPreview)
   const plan=exampleDays(state,week,start)
   if(week.status==='paused') {
     plan.pausedDays=plan.plannedDays
     plan.activeDays=[]
   }
   if(isPreview) {
-    if(start>=currentStart&&plan.activeDays.length&&(slot.enabled||state.weeks[start])) state.weeks[start]=week
     const saved=JSON.stringify(state)
     if(localStorage.getItem(dataKey)!==saved) localStorage.setItem(dataKey,saved)
   }
@@ -552,13 +516,13 @@ function generateExample(requested?:string,change?:RecipeChange) {
   if(replan) {
     const {archivedPlans,...previous}=week
     week.archivedPlans=[{id:crypto.randomUUID(),savedAt:new Date().toISOString(),state:structuredClone(previous)},...(archivedPlans??[])]
-    week.status='open'
     week.ballots={}
     week.done=[]
     week.meals=[]
     delete week.previousFinalized
     week.items=week.items.filter(item=>item.manual)
   }
+  week.status='open'
   week.proposals=[...kept,...replacements.map(p=>({...p,id:crypto.randomUUID()}))].sort((a,b)=>a.day-b.day||a.slot-b.slot)
   week.settings=settings
   week.temporaryExclusions=exclusions

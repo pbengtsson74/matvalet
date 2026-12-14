@@ -23,7 +23,7 @@ beforeAll(async()=>{
   ownHousehold=(await db.query<{family:string}>('select family from public.members where user_id=$1',[system])).rows[0].family
   household=(await db.query<{family:string}>('select family from public.members where user_id=$1',[owner])).rows[0].family
   const path=new URL('../supabase/staged/',import.meta.url)
-  for(const name of (await readdir(path)).filter(name=>name.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(name,path),'utf8'))
+  for(const name of (await readdir(path)).filter(name=>name.endsWith('.sql')&&!name.startsWith('202612110014_')).sort()) await db.exec(await readFile(new URL(name,path),'utf8'))
   await db.query('insert into public.mat_system_administrator(user_id) values($1)',[system])
   const invitation=await rpc(db,owner,'householdInvite',{email:'guest-lifecycle@example.test',kind:'member'})
   pending=(await rpc(db,owner,'householdInvite',{email:'not-joined@example.test',kind:'member'})).token
@@ -37,6 +37,23 @@ beforeAll(async()=>{
   await query(db,'authenticated',guest,'select public.mat_notification_settings(null,null,$1,null) value',[device])
 },25000)
 afterAll(async()=>{await db?.close()})
+
+it('uppgraderar befintlig historik, medlemskap och pushinställningar utan dataskrivningar',async()=>{
+  const counts=()=>db.query('select (select count(*) from auth.users) as accounts, (select count(*) from public.mat_household_invites) as invitations, (select count(*) from public.generation_log) as generations')
+  await db.exec("insert into public.families(name) select 'Övergång '||i from generate_series(1,3) i")
+  const before=await counts()
+  await db.exec(await readFile(new URL('../supabase/staged/202612110014_dev001.sql',import.meta.url),'utf8'))
+  expect((await counts()).rows).toEqual(before.rows)
+  expect(await read<Snapshot>(db,owner,saved.start)).toEqual(saved)
+  expect(await allowed()).toBe(true)
+  expect((await overview()).system.households.filter(home=>home.active)).toHaveLength(5)
+  await expect(rpc(db,system,'systemInvite',{email:'over-limit@example.test'})).rejects.toThrow(/fyra hushåll/)
+  expect(await query(db,'service_role',null,'select count(*)::int value from public.mat_schedule_targets()')).toBe(0)
+  expect(await query(db,'service_role',null,'select public.mat_claim_for_week($1,false,false,null,true) value',[owner])).toBeNull()
+  expect(await claim(db,owner,false)).toBeNull()
+  expect((await counts()).rows).toEqual(before.rows)
+  await db.exec("delete from public.families where name like 'Övergång %'")
+})
 
 it('avgränsar administrationen till identitet, roller och medlemsstatus',async()=>{
   for(const action of ['systemDeactivate','systemReactivate','systemDelete','systemRemoveMember']) {
@@ -83,10 +100,10 @@ it('bevarar färdig historik när en medlem tas bort och tillåter en ersättare
 it('frigör aktiv kapacitet, skyddar lagringstaket och raderar bara det namngivna hushållet',async()=>{
   await manage('systemDeactivate')
   // Fill the active and stored limits without creating client data.
-  await db.exec("insert into public.families(name) select 'Extra '||i from generate_series(1,9) i")
-  await expect(manage('systemReactivate')).rejects.toThrow(/tio aktiva/)
+  await db.exec("insert into public.families(name) select 'Extra '||i from generate_series(1,3) i")
+  await expect(manage('systemReactivate')).rejects.toThrow(/fyra aktiva/)
   await db.exec("update public.families set inactive_at=now() where name='Extra 1'")
-  await db.exec("insert into public.families(name,inactive_at) select 'Vilande '||i,now() from generate_series(1,4) i")
+  await db.exec("insert into public.families(name,inactive_at) select 'Vilande '||i,now() from generate_series(1,10) i")
   await expect(rpc(db,system,'systemInvite',{email:'new-limit@example.test'})).rejects.toThrow(/lagringsgränsen/)
   await expect(manage('systemDelete',{confirmation:'fel namn'})).rejects.toThrow(/exakta namn/)
   await manage('systemDelete',{confirmation:'Hushåll att hantera'})

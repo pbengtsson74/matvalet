@@ -331,7 +331,7 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onChange,onWeek,hom
     : state.status==='generating' ? <Empty icon={<LoaderCircle className="spin"/>} title="Förbereder veckans förslag" description="Det kan ta upp till en minut. Förslagen visas här när de är klara."/>
     : state.status==='waiting' ? <Empty icon={<CookingPot/>} title="Väntar på matförslag"
       description={state.error??(!state.admin?'Bara familjens administratör kan generera matförslag. När de är klara kan ni båda rösta.':
-        !(state.canPlan??canPlan(state.start))?'Manuell planering gäller innevarande och kommande veckor inom planeringsperioden.':'Du kan generera veckans förslag här, även utan automatisk planering.')}>
+        !(state.canPlan??canPlan(state.start))?'Manuell planering gäller innevarande och kommande veckor inom planeringsperioden.':'Generera veckans förslag här när ni vill börja planera.')}>
       {state.admin&&(state.canPlan??canPlan(state.start))&&<button className="primary" disabled={busy} onClick={onGenerate}>Generera matförslag <ArrowRight size={17}/></button>}
     </Empty>
     : done && (home||!editing) ? <Empty icon={<UsersRound/>} title="Dina val är sparade" description="Du kan ändra dina val tills båda har bekräftat. Öppna Mina val för att ändra en dag.">
@@ -821,7 +821,7 @@ function SystemAdministration({busy,run,notice}: {busy:boolean;run:Run;notice:(m
       {message&&<p role="alert">{message}</p>}
       {!message&&!system&&<p role="status">Hämtar systemöversikten…</p>}
       {system&&<>
-        <p><strong>{activeHouseholds.length} av 10 hushåll</strong> · <strong>{system.activeMembers} av 20 aktiva medlemmar</strong></p>
+        <p><strong>{activeHouseholds.length} av 4 hushåll</strong> · <strong>{system.activeMembers} av 8 aktiva medlemmar</strong></p>
         <ManagedHouseholds homes={activeHouseholds} active busy={busy} choose={setChange}/>
         <ManagedHouseholds homes={system.households.filter(home=>!home.active)} active={false} busy={busy} choose={setChange}/>
         <h3>Bjud in till nytt hushåll</h3>
@@ -835,8 +835,9 @@ function SystemAdministration({busy,run,notice}: {busy:boolean;run:Run;notice:(m
           }
         }}>
           <label>Mottagarens e-post<input type="email" required value={email} maxLength={254} onChange={event=>setEmail(event.target.value)}/></label>
-          <button className="primary" disabled={busy||activeHouseholds.length>=10||system.activeMembers>=20||system.households.length>=15}><Plus size={18}/> Skapa inbjudan till nytt hushåll</button>
-          {activeHouseholds.length>=10&&<p>Matvalet har nått gränsen på tio aktiva hushåll.</p>}
+          <button className="primary" disabled={busy||activeHouseholds.length>=4||system.activeMembers>=8||system.households.length>=15}><Plus size={18}/> Skapa inbjudan till nytt hushåll</button>
+          {activeHouseholds.length>=4&&<p>Matvalet har nått gränsen på fyra aktiva hushåll.</p>}
+          {system.activeMembers>=8&&<p>Matvalet har nått gränsen på åtta aktiva medlemmar.</p>}
           {system.households.length>=15&&<p>Matvalet har nått lagringsgränsen på femton hushåll.</p>}
         </form>
         {invite&&active.some(row=>row.id===invite.id)&&<InvitationLink link={invite.link} notice={notice}/>}
