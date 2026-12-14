@@ -70,7 +70,7 @@ it('skyddar mot borttagna recept och bevarar historiken som en sammanfattning',a
   const after=await read<Snapshot>(db,owner,start)
   expect(after.meals).toHaveLength(1)
   const summary=after.proposals.find(p=>p.id===offer.id)!.recipe
-  expect(summary).toMatchObject({name:recipe.name,externalUnavailable:true,steps:[]})
+  expect(summary).toMatchObject({name:recipe.name,externalUnavailable:true,steps:[],ingredients:[]})
   expect(summary.external).toBeUndefined()
   expect((await db.query('select i.name from public.ingredients i join public.proposals p on p.recipe=i.recipe where p.id=$1',[offer.id])).rows).toHaveLength(0)
   expect(after.items).toHaveLength(0)

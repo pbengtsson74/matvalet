@@ -63,7 +63,8 @@ begin
  if not public.mat_receptapi_ready() or exists(
    select from jsonb_array_elements(recipes) r where not (r ? 'external') or exists(
     select from public.mat_receptapi_removed d where d.slug=r#>>'{external,slug}')) then return; end if;
- insert into public.mat_receptapi_cache values(term,now()+make_interval(hours=>hours),recipes)
+ insert into public.mat_receptapi_cache values(term,least(now()+make_interval(hours=>hours),
+  (select min((r#>>'{external,expiresAt}')::timestamptz) from jsonb_array_elements(recipes) r)),recipes)
  on conflict on constraint mat_receptapi_cache_pkey do update set expires_at=excluded.expires_at,recipes=excluded.recipes;
 end
 $$;
@@ -187,12 +188,12 @@ language plpgsql security definer set search_path='' as $$
 declare state jsonb; offers jsonb; history boolean; limits text[];
 begin
  state:=public.mat_snapshot_before_receptapi(requested);
- if state is null or not exists(select from jsonb_array_elements(state->'proposals') p where p->'recipe' ? 'external')
+ if state is null or not exists(select from jsonb_array_elements(state->'proposals') p where p->'recipe' ?| array['external','externalUnavailable'])
  then return state; end if;
  history:=(state->>'start')::date+7<=(now() at time zone 'Europe/Stockholm')::date;
  limits:=public.mat_active_recipe_limits((state->>'householdId')::uuid,(state->>'weekId')::uuid);
- select coalesce(jsonb_agg(case when p->'recipe' ? 'external'
-   and (history or public.mat_receptapi_blocked(p->'recipe',case when state->>'status'='ready' then '{}' else limits end))
+ select coalesce(jsonb_agg(case when p->'recipe' ? 'externalUnavailable' or (p->'recipe' ? 'external'
+   and (history or public.mat_receptapi_blocked(p->'recipe',case when state->>'status'='ready' then '{}' else limits end)))
    then p||jsonb_build_object('recipe',public.mat_receptapi_summary(p->'recipe')) else p end order by ord),'[]')
  into offers from jsonb_array_elements(state->'proposals') with ordinality as x(p,ord);
  if history then
