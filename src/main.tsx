@@ -6,7 +6,7 @@ import { ArrowRight, Bell, RefreshCw, CalendarDays, Coins, Check, ChevronDown, C
 import { command, dinnerHistory, demo, generate, snapshot, supabase, type CommandResult, type HistoryDinner, type Snapshot } from './api'
 import { dateAt, days, groups, isoWeek, mondayOf, scale, units, type Item, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { mealEstimate, priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.ts'
-import { fallbackFood, foodImage } from './food'
+import { FoodPhoto } from './food-photo'
 import { listsokList, storeList } from './store-export'
 import { calendarWeek, canPlan, nextPlanningWeek } from '../supabase/functions/_shared/schedule.ts'
 import { Notifications, disconnectPush, dispatchReady } from './notifications'
@@ -166,15 +166,9 @@ function Auth({signedIn,reload}: {signedIn:boolean;reload:()=>Promise<void>}) {
   </main></div>
 }
 
-function FoodPhoto({recipe}: {recipe:Proposal['recipe']}) {
+function RecipePhoto({recipe}: {recipe:Proposal['recipe']}) {
   if(isPreview&&recipe.catalogId&&planningCatalog.find(entry=>entry.id===recipe.catalogId&&entry.version===recipe.catalogVersion)?.image==='none') return null
-  const source=foodImage(recipe)
-  return <figure className="food-photo">
-    <img src={source} alt="" width={344} height={344} loading="lazy" decoding="async" onError={e=>{
-      if(!e.currentTarget.src.endsWith(fallbackFood.slice(1))) e.currentTarget.src=fallbackFood
-    }}/>
-    <figcaption>Exempelbild</figcaption>
-  </figure>
+  return <FoodPhoto recipe={recipe}/>
 }
 function RecipeMeta({recipe, portions=recipe.portions}: {recipe:Proposal['recipe'];portions?:number}) {
   return <div className="meta recipe-meta"><span><Clock3 size={15}/> {recipe.minutes} min</span><span><UsersRound size={15}/> {portions} port.</span><span><Coins size={15}/> ca {money(recipeCost(recipe,portions)/portions)} per portion</span></div>
@@ -263,7 +257,7 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onWeek}: {state:Sna
           const selected=p.id===preferred
           return <article className={'recipe-card '+(selected?'selected':'')} key={p.id}>
             <button type="button" className="recipe-choice" aria-pressed={selected} aria-label={'Välj '+p.recipe.name} disabled={busy||p.recipe.externalUnavailable} onClick={()=>void run('vote',{day,proposal:p.id})}>
-              <FoodPhoto recipe={p.recipe}/>
+              <RecipePhoto recipe={p.recipe}/>
               <div className="recipe-copy"><h3>{p.recipe.name}</h3><div className="vote-meta"><span><Clock3 size={14}/> {p.recipe.minutes} min</span><span>ca {money(recipeCost(p.recipe,p.recipe.portions)/p.recipe.portions)}/port</span></div>
               {selected&&<span className="choice-pill is-selected"><Check size={16}/> Vald</span>}</div>
             </button>
@@ -338,7 +332,7 @@ function MenuView({state,busy,run,onRecipe,onVote}: {state:Snapshot;busy:boolean
         const original=state.proposals.find(p=>p.id===m.original)
         const modified=!!original&&original.id!==p.id
         const isToday=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeZone:'Europe/Stockholm'}).format(dateAt(state.start,m.day))===today
-        return <article className={'meal-card panel '+(isToday?'today':'')} key={m.day}>{!m.customName&&<FoodPhoto recipe={p.recipe}/>}<div className="recipe-copy">
+        return <article className={'meal-card panel '+(isToday?'today':'')} key={m.day}>{!m.customName&&<RecipePhoto recipe={p.recipe}/>}<div className="recipe-copy">
           <div className="category">{days[m.day]} · {dateFmt.format(dateAt(state.start,m.day))}{isToday?' · Idag':''}</div>
           <h3>{m.customName??p.recipe.name}</h3>{m.customName?<p>Eget middagsval · Okänt pris</p>:<RecipeMeta recipe={p.recipe} portions={m.portions}/>}
           <p className="result-note">{modified?'Ändrad · Ursprungligt val: '+original.recipe.name+' · ':''}{m.reason}{m.decider?' · '+(state.members.find(v=>v.id===m.decider)?.name??'Familjemedlem'):''}</p>
@@ -400,7 +394,7 @@ function RecipeDialog({p,initial,state,busy,run,close}: {p:Proposal;initial:numb
     return <Modal title={p.recipe.name} close={close} recipe><h2>{p.recipe.name}</h2><p>Receptet är inte längre tillgängligt i Matvalet.</p></Modal>
   }
   return <Modal title={p.recipe.name} close={close} recipe>
-    <div className="recipe-cover"><FoodPhoto recipe={p.recipe}/></div>
+    <div className="recipe-cover"><RecipePhoto recipe={p.recipe}/></div>
     <div className="favorite-row"><h2>{p.recipe.name}</h2></div><p>{p.recipe.description}</p>
     {p.recipe.external&&<p><ReceptApiCredit/> · Ursprunglig källa <a href={p.recipe.external.source.url} target="_blank" rel="noreferrer">{p.recipe.external.source.name}</a></p>}
     <RecipeMeta recipe={p.recipe} portions={portions}/>

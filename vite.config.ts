@@ -1,7 +1,8 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { foodFiles, fallbackFood } from './src/food-registry.ts'
 
 export default defineConfig(({mode}) => ({
   base: './',
@@ -15,7 +16,7 @@ export default defineConfig(({mode}) => ({
       if (mode !== 'preview') return html
       return html.replace('Matvalet – veckans middagar', 'Matvalet – förhandsvisning')
         .replace('name="apple-mobile-web-app-title" content="Matvalet"', 'name="apple-mobile-web-app-title" content="Matvalet Preview"')
-        .replace('</head>', `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'none'; base-uri 'none'; object-src 'none'">\n    </head>`)
+        .replace('</head>', `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'none'; base-uri 'none'; object-src 'none'">\n    </head>`)
     },
     writeBundle({dir}) {
       if ((mode !== 'preview' && mode !== 'staging') || !dir) return
@@ -28,7 +29,7 @@ export default defineConfig(({mode}) => ({
     },
     generateBundle(_, bundle) {
       const staticFiles = ['manifest.webmanifest', 'favicon.ico', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'brand-mark.svg']
-      staticFiles.push(...readdirSync('public/food').filter(name=>name.endsWith('.webp')).sort().map(name=>'food/'+name))
+      staticFiles.push(...foodFiles)
       const assets = ['./', './index.html', ...(mode === 'preview' ? ['./catalog.html'] : []), ...staticFiles.map(name => './' + name), ...Object.keys(bundle).map(name => './' + name)]
       const hash = createHash('sha256')
       for (const file of Object.values(bundle)) hash.update(file.type === 'chunk' ? file.code : file.source)
@@ -42,7 +43,7 @@ export default defineConfig(({mode}) => ({
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: `
 const cacheName = "${cachePrefix}${version}";
 const assets = ${JSON.stringify(assets)}.map(path => new URL(path, self.registration.scope).href);
-const fallbackFood = new URL("./food/vegetable.webp", self.registration.scope).href;
+const fallbackFood = new URL(${JSON.stringify(fallbackFood)}, self.registration.scope).href;
 const foodPath = new URL("./food/", self.registration.scope).href;
 const installIcons = ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png']
   .map(path => new URL(path, self.registration.scope).href);
@@ -59,8 +60,8 @@ self.addEventListener("fetch", event => {
       if (known) return known;
       try {
         const response = await fetch(event.request);
-        if (response.ok) {
-          await cache.put(event.request, response.clone());
+        if (response.ok && response.headers.get("content-type")?.startsWith("image/")) {
+          await cache.put(event.request, response.clone()).catch(() => undefined);
           return response;
         }
       } catch { }
