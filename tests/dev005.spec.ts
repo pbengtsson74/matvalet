@@ -87,6 +87,7 @@ test('Mjuk salvia har AA-kontrast och externa källor syns i röstning och recep
   const info=page.locator('.vote-info')
   await info.locator('summary').click()
   await expect(info.getByRole('link',{name:/Originalkälla/})).toHaveAttribute('href','https://example.test/recept')
+  await page.getByRole('button',{name:'Måndag',exact:true}).click()
   await page.locator('.recipe-link').first().click()
   const recipe=page.getByRole('dialog')
   await expect(recipe.getByRole('link',{name:'Syntetisk originalkälla'})).toHaveAttribute('href','https://example.test/recept')
