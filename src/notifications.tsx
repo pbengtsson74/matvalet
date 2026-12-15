@@ -97,8 +97,7 @@ export function Notifications({state,notice,onWeek}:{state:Snapshot;notice:(valu
     setSimulation({...noticeMessage(kind,remaining,ready),recipients})
   }
   const labels:Record<Slot,string>={generate:'Utskick om nya matförslag',tuesday:noticeLabels.tuesday,wednesday:noticeLabels.wednesday,shopping:noticeLabels.shopping}
-  return <section id="notifications-panel" className="settings-card panel">
-    <h2><Bell size={23}/> Notiser och planering</h2>
+  return <details id="notifications-panel" className="settings-card panel"><summary><Bell size={23}/> Notiser och planering</summary>
     <p>Matförslag skapas manuellt. Tiderna för notiser följer svensk tid. Notiser väljs per person och aktiveras på varje enhet.</p>
     {!state.admin&&<dl>{slots.map(kind=>{
       const slot=config.schedule[kind]
@@ -130,5 +129,5 @@ export function Notifications({state,notice,onWeek}:{state:Snapshot;notice:(valu
       </div>
       {simulation&&<div className="pause-note" role="status"><div><strong>{simulation.title}</strong><p>{simulation.body}</p><p>{simulation.recipients.length?'Mottagare: '+simulation.recipients.join(', '):'Inget utskick för den här veckan.'}</p></div></div>}
     </>}
-  </section>
+  </details>
 }

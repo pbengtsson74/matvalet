@@ -45,6 +45,7 @@ createServer(async(req,res)=>{
     if(!account||!actor)return respond(401,{code:'PGRST301',message:'Logga in'})
     if(url.pathname==='/auth/v1/logout') return respond(204,{})
     if(url.pathname==='/rest/v1/rpc/mat_snapshot') return respond(200,await read(db,actor,body.requested??undefined))
+    if(url.pathname==='/rest/v1/rpc/mat_dinner_history') return respond(200,await query(db,'authenticated',actor,'select public.mat_dinner_history() value'))
     if(url.pathname==='/rest/v1/rpc/mat_archived_plan') return respond(200,await query(db,'authenticated',actor,'select public.mat_archived_plan($1) value',[body.revision]))
     if(url.pathname==='/rest/v1/rpc/mat_command') {
       // Preserve mock bootstrap for the original browser test accounts. App operations use the current RPC.

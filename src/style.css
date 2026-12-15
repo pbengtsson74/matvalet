@@ -605,3 +605,92 @@ body {font-size:15px}
 .managed-household {border:1px solid var(--line);border-radius:12px;padding:0 12px 10px}
 .managed-household summary {display:list-item;align-content:center;min-height:44px;cursor:pointer}
 .managed-household .people li {flex-wrap:wrap}
+
+/* Designkoncept 3 */
+:root {
+  --bg:#f2f4ee;
+  --surface:#fff;
+  --ink:#30473f;
+  --sidebar:#e4eae0;
+  --soft:#dce8cf;
+  --soft-alt:#e4eae0;
+  --selected:#eef4e8;
+  --accent:#52705e;
+  --accent-deep:#30473f;
+  --accent-ink:#fff;
+  --header:#30473f;
+  --status:#71936c;
+  --choice-ink:#30473f;
+  --choice-fill:#dce8cf;
+}
+:root[data-theme=dark] {
+  --bg:#1e2b27; --surface:#2d3d36; --ink:#e6eee2;
+  --sidebar:#2d3d36; --soft:#3c5045; --soft-alt:#3c5045;
+  --accent:#dce8cf; --accent-deep:#e6eee2; --accent-ink:#30473f;
+  --selected:#3c5045; --muted:#c5d3c9; --subtle:#c5d3c9;
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme=light]) {
+    --bg:#1e2b27; --surface:#2d3d36; --ink:#e6eee2;
+    --sidebar:#2d3d36; --soft:#3c5045; --soft-alt:#3c5045;
+    --accent:#dce8cf; --accent-deep:#e6eee2; --accent-ink:#30473f;
+    --selected:#3c5045; --muted:#c5d3c9; --subtle:#c5d3c9;
+  }
+}
+.topbar {background:var(--header);color:#e6eee2}
+.topbar .brand strong,.top-family,.top-end {color:#e6eee2}
+.topbar .demo-label {border-color:#71936c}
+.topbar .demo-label > span,.nav-indicator {background:var(--status)}
+.view-heading {font-size:clamp(26px,3vw,39px);line-height:1.12}
+.week-content .step-grid {grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.week-content .step {min-height:44px;background:var(--soft-alt);border-radius:11px}
+.week-content .step.current {background:#52705e;border:0}
+.week-content .step.current .step-label {color:#fff}
+.week-content .daily {margin-top:8px}
+.voting-recipes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.voting-recipes .recipe-card {min-width:0;display:grid;grid-template-rows:1fr auto;overflow:hidden}
+.voting-recipes .recipe-choice {min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:8px;min-height:0;position:relative}
+.voting-recipes .recipe-choice .food-photo {width:100%;height:clamp(72px,18dvh,168px);aspect-ratio:auto}
+.voting-recipes .food-photo figcaption {font-size:9px}
+.voting-recipes .recipe-choice h3 {font-size:clamp(14px,2.1vw,21px);line-height:1.2;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.vote-meta {display:flex;flex-wrap:wrap;gap:2px 8px;color:var(--muted);font-size:12px;margin-top:5px}
+.vote-meta span {white-space:nowrap}
+.voting-recipes .choice-pill {position:absolute;top:11px;right:11px;margin:0;padding:3px 7px;background:#dce8cf;color:#30473f}
+.voting-recipes .proposal-actions {padding:0 6px 3px;justify-content:stretch}
+.voting-recipes .recipe-link {width:100%;min-height:44px;margin:0;padding:0 4px;justify-content:center}
+.week-content .vote-progress {padding:5px 10px;margin-top:8px;box-shadow:none}
+.week-content .vote-actions {position:static;margin:8px 0;gap:6px;background:none;border:0;padding:0}
+.vote-actions button {min-width:0}
+.vote-saved {font-size:13px;margin:0 0 7px}
+.menu-heading {font-size:20px;margin-bottom:8px}
+.week-view .meal-card {padding:10px;gap:8px}
+.week-view .meal-card .result-note {margin:4px 0}
+.history-list,.settings-grid {display:grid;gap:10px;align-items:start}
+.settings-grid .view-heading {grid-column:1/-1}
+details.settings-card {padding:0 14px}
+details.settings-card > summary {cursor:pointer;min-height:49px;align-content:center;font-weight:720;overflow-wrap:anywhere}
+details.settings-card > summary svg {margin-right:7px}
+details.settings-card[open] {padding-bottom:14px}
+details.settings-card[open] > summary {margin-bottom:8px;border-bottom:1px solid var(--line)}
+.history-list dd {text-align:right}
+.visually-hidden {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (min-width:900px) {
+  .settings-grid,.history-list,.week-view .recipe-list:not(.voting-recipes) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .week-view .recipe-list:not(.voting-recipes) {display:grid}
+  .voting-recipes .recipe-choice {padding:12px}
+}
+@media (max-width:670px) {
+  .topbar {min-height:54px;padding:calc(4px + env(safe-area-inset-top)) 12px 4px}
+  .topbar .brand-icon {width:34px;height:34px}
+  .topbar .brand small,.topbar .demo-label {display:none}
+  .top-end {gap:4px}
+  .sidebar nav {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .workspace {padding:8px 10px calc(80px + env(safe-area-inset-bottom))}
+  .week-view .vote-title {margin-bottom:7px}
+  .week-content .vote-actions button {font-size:13px}
+}
+@media (max-height:690px) and (max-width:670px) {
+  .voting-recipes .recipe-choice .food-photo {height:clamp(62px,15dvh,100px)}
+}
+.vote-saved h2 {display:inline;font-size:inherit}
+.topbar .top-avatar {color:#e6eee2}

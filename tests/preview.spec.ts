@@ -1,3 +1,4 @@
+import { expandSettings } from './settings-ui'
 import { expect, test, type Page } from '@playwright/test'
 import { dateAt, mondayOf } from '../supabase/functions/_shared/domain.ts'
 
@@ -6,10 +7,11 @@ import { nextPlanningWeek } from '../supabase/functions/_shared/schedule.ts'
 const key=(start:string,offset:number)=>dateAt(start,offset).toISOString().slice(0,10)
 const title=(page:Page,name:string)=>page.getByRole('heading',{name,exact:true})
 const nav=(page:Page,name:string)=>page.getByRole('navigation').getByRole('button',{name,exact:true}).click()
-const choices=(page:Page)=>page.getByRole('region',{name:'Dina val för veckan'})
+const choices=(page:Page)=>page.locator('.voting-recipes')
 const options=(page:Page)=>page.locator('.voting-recipes').getByRole('button',{name:/^Välj /})
 async function settings(page:Page) {
-  await page.getByRole('button',{name:'Inställningar',exact:true}).click()
+  await page.getByRole('button',{name:'Mer',exact:true}).click()
+  await expandSettings(page)
 }
 async function schedule(page:Page,from:string,to:string,restore=false) {
   await settings(page)
@@ -26,12 +28,12 @@ async function confirm(page:Page) {
 
 test('isolerad förhandsvisning visar rätt vecka, pauser, ursprunglig röst och bytt rätt efter omladdning',async({page})=>{
   const url=process.env.MATVALET_PREVIEW_URL??'http://127.0.0.1:4174/matvalet/preview/'
-  await page.goto(url)
+  await page.goto(new URL('#vote',url).href)
   const current=nextPlanningWeek()
   const future=key(current,7)
   const futureEnd=key(future,6)
 
-  await nav(page,'Mina val')
+  await nav(page,'Veckan')
   await page.getByRole('button',{name:'Nästa vecka',exact:true}).click()
   await expect(page).toHaveURL(new RegExp(future))
   const generate=page.getByRole('button',{name:'Generera matförslag',exact:true})
@@ -41,10 +43,10 @@ test('isolerad förhandsvisning visar rätt vecka, pauser, ursprunglig röst och
   await generate.click()
   await expect(choices(page)).toBeVisible()
   await schedule(page,future,future)
-  await expect(choices(page).getByRole('listitem').filter({hasText:'Måndag'})).toContainText('Överhoppad')
+  await expect(page.getByRole('button',{name:'Måndag',exact:true})).toBeDisabled()
   await expect(page.getByText('0 av 3 dagar valda')).toBeVisible()
   await page.reload()
-  await expect(choices(page).getByRole('listitem').filter({hasText:'Måndag'})).toContainText('Överhoppad')
+  await expect(page.getByRole('button',{name:'Måndag',exact:true})).toBeDisabled()
   await schedule(page,future,future,true)
   await expect(page.getByText('0 av 4 dagar valda')).toBeVisible()
 
@@ -58,22 +60,24 @@ test('isolerad förhandsvisning visar rätt vecka, pauser, ursprunglig röst och
   }
   await confirm(page)
   await title(page,'Dina val är sparade').waitFor()
-  await page.getByRole('button',{name:'Ändra val',exact:true}).first().click()
+  await page.getByRole('button',{name:'Måndag',exact:true}).click()
   const own=(await options(page).nth(1).getAttribute('aria-label'))!.replace(/^Välj /,'')
   await options(page).nth(1).click()
-  await expect(choices(page)).toContainText(own)
+  await page.getByRole('button',{name:'Måndag',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Välj '+own,exact:true})).toHaveAttribute('aria-pressed','true')
   await page.reload()
-  await expect(choices(page)).toContainText(own)
+  await page.getByRole('button',{name:'Måndag',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Välj '+own,exact:true})).toHaveAttribute('aria-pressed','true')
   await page.getByRole('button',{name:'Torsdag',exact:true}).click()
   await confirm(page)
-  await nav(page,'Hem')
+  await nav(page,'Veckan')
   await page.getByRole('button',{name:'Prova familjemedlemmens röst'}).click()
   await title(page,'Matsedel').waitFor()
   const total=page.getByText('Veckans uppskattade kostnad').locator('..').locator('strong')
   const oldTotal=await total.innerText()
   await nav(page,'Handla')
   const oldShopping=await page.locator('.shop-list').innerText()
-  await nav(page,'Hem')
+  await nav(page,'Veckan')
   await page.getByRole('button',{name:'Byt rätt'}).first().click()
   const select=page.getByRole('dialog').getByLabel('Maträtt')
   const originalProposal=await select.inputValue()
@@ -84,26 +88,13 @@ test('isolerad förhandsvisning visar rätt vecka, pauser, ursprunglig röst och
   await page.getByRole('button',{name:'Spara ändring'}).click()
   await expect(title(page,changed)).toBeVisible()
   await expect(total).not.toHaveText(oldTotal)
-  await nav(page,'Mina val')
-  const row=choices(page).getByRole('listitem').filter({hasText:'Måndag'})
-  const details=row.locator('details')
+  await nav(page,'Veckan')
+  const row=page.locator('.meal-card').filter({hasText:'Måndag'})
   await expect(row.getByRole('heading',{name:changed,exact:true})).toBeVisible()
-  await expect(row.getByText('Ändrad efter omröstning')).toBeVisible()
-  await expect(row.getByText('Exempelbild')).toBeVisible()
-  await expect(row.getByRole('button')).toHaveCount(1)
-  await expect(details.locator('dl')).toBeHidden()
-  await details.locator('summary').click()
-  await expect(details.locator('dd')).toHaveText([own,own,'Ja'])
-  const wednesday=choices(page).getByRole('listitem').filter({hasText:'Onsdag'})
-  await expect(wednesday.getByText('Ändrad efter omröstning')).toHaveCount(0)
-  const otherDetails=wednesday.locator('details')
-  await otherDetails.locator('summary').click()
-  await expect(otherDetails.locator('dd').nth(2)).toHaveText('Nej')
-  await expect(otherDetails.locator('dd').nth(0)).not.toHaveText(await otherDetails.locator('dd').nth(1).innerText())
+  await expect(row.getByText('Ursprungligt val: '+own,{exact:false})).toBeVisible()
   await page.reload()
   await expect(row.getByRole('heading',{name:changed,exact:true})).toBeVisible()
-  await expect(details.locator('dl')).toBeHidden()
-  await row.getByRole('button',{name:'Visa recept'}).click()
+  await row.getByRole('button',{name:/Visa recept/}).click()
   await expect(page.getByRole('dialog',{name:changed}).getByText(/per portion/).first()).toBeVisible()
   await page.getByRole('button',{name:'Stäng'}).click()
   await nav(page,'Handla')
@@ -189,7 +180,7 @@ test('isolerad förhandsvisning visar rätt vecka, pauser, ursprunglig röst och
   await expect(title(page,'Inga inköp planerade')).toBeVisible()
   await page.getByRole('button',{name:'Föregående vecka'}).click()
   await expect(page.locator('.shop-list')).toBeVisible()
-  await nav(page,'Mina val')
+  await nav(page,'Veckan')
   await expect(row.getByRole('heading',{name:changed,exact:true})).toBeVisible()
 
   let winter=mondayOf(current.slice(0,4)+'-12-31')
@@ -206,12 +197,12 @@ test('isolerad förhandsvisning visar rätt vecka, pauser, ursprunglig röst och
 })
 
 test('simulerar veckans notiser i den isolerade förhandsvisningen',async({page})=>{
-  await page.goto(process.env.MATVALET_PREVIEW_URL??'http://127.0.0.1:4174/matvalet/preview/')
-  await nav(page,'Mina val')
+  await page.goto(new URL('#vote',process.env.MATVALET_PREVIEW_URL??'http://127.0.0.1:4174/matvalet/preview/').href)
+  await nav(page,'Veckan')
   await settings(page)
-  const about=page.locator('section').filter({has:title(page,'Om Matvalet')})
+  const about=page.locator('details').filter({has:page.locator('summary').getByText('Om Matvalet',{exact:true})})
   await expect(about.getByRole('link',{name:'Data från ReceptAPI – receptapi.se'})).toHaveAttribute('href','https://receptapi.se/')
-  const section=page.locator('section').filter({has:title(page,'Notiser och planering')})
+  const section=page.locator('#notifications-panel')
   await expect(section.getByRole('group',{name:'Automatisk receptgenerering'})).toHaveCount(0)
   const simulate=(name:string)=>section.getByRole('button',{name,exact:true}).click()
   const message=section.getByRole('status')
@@ -230,6 +221,7 @@ test('simulerar veckans notiser i den isolerade förhandsvisningen',async({page}
   await firstReminder.getByLabel('Aktiverad').uncheck()
   await section.getByRole('button',{name:'Spara planering och notisval'}).click()
   await page.reload()
+  await expandSettings(page)
   await expect(firstReminder.getByLabel('Aktiverad')).not.toBeChecked()
   await simulate('Första röstningspåminnelsen')
   await expect(message).toContainText('Inget utskick')
@@ -239,8 +231,8 @@ test('simulerar veckans notiser i den isolerade förhandsvisningen',async({page}
 })
 
 test('receptvisning röstar inte, ett andra klick ångrar och veckan erbjuder ingen slumpning',async({page})=>{
-  await page.goto(process.env.MATVALET_PREVIEW_URL??'http://127.0.0.1:4174/matvalet/preview/')
-  await nav(page,'Mina val')
+  await page.goto(new URL('#vote',process.env.MATVALET_PREVIEW_URL??'http://127.0.0.1:4174/matvalet/preview/').href)
+  await nav(page,'Veckan')
   await expect(options(page)).toHaveCount(2)
   await page.getByRole('button',{name:/Visa recept för/}).first().click()
   await page.getByRole('dialog').getByRole('button',{name:'Stäng'}).click()
@@ -254,13 +246,13 @@ test('receptvisning röstar inte, ett andra klick ångrar och veckan erbjuder in
 })
 
 test('receptdialogen behåller stängningsknappen vid skrollning och följer valt tema',async({page})=>{
-  await page.goto(process.env.MATVALET_PREVIEW_URL??'http://127.0.0.1:4174/matvalet/preview/')
-  await nav(page,'Mina val')
+  await page.goto(new URL('#vote',process.env.MATVALET_PREVIEW_URL??'http://127.0.0.1:4174/matvalet/preview/').href)
+  await nav(page,'Veckan')
   for(const [width,height] of [[360,800],[390,844],[768,1024],[1310,535],[1440,900]]){
     await page.setViewportSize({width,height})
     for(const theme of ['light','dark'] as const){
       await page.emulateMedia({colorScheme:theme})
-      await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute('content',theme==='dark'?'#233831':'#F5F6F0')
+      await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute('content',theme==='dark'?'#1e2b27':'#f2f4ee')
       await page.getByRole('button',{name:/Visa recept för/}).first().click()
       const dialog=page.getByRole('dialog')
       const firstIngredient=dialog.locator('.ingredients strong').first()
@@ -288,7 +280,7 @@ test('receptdialogen behåller stängningsknappen vid skrollning och följer val
   }
   await settings(page)
   await page.getByRole('combobox',{name:'Tema',exact:true}).selectOption('light')
-  await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute('content','#F5F6F0')
+  await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute('content','#f2f4ee')
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme','light')
 })

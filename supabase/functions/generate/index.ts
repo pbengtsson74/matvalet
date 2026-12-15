@@ -1,5 +1,5 @@
 import { classifyRestrictions } from '../_shared/catalog/catalog.ts'
-import { dishGroupOf, finalizedGroups, planRecipes, RecipeSelectionError } from '../_shared/catalog/planner.ts'
+import { finalizedGroups, planRecipes, RecipeSelectionError } from '../_shared/catalog/planner.ts'
 import { noticeMessage } from '../_shared/schedule.ts'
 import type { Recipe } from '../_shared/domain.ts'
 import { collectPrices } from '../_shared/primat.ts'
@@ -72,10 +72,8 @@ async function publish(claim:Claim) {
     if(stagingCatalogOnly&&!claim.mealLimits) throw new Error('Katalogens planeringsregler saknas.')
     if(claim.mealLimits){
       const history=finalizedGroups(claim.catalogHistory??[]).groups
-      const favorites=new Set((claim.ratings??[]).filter(entry=>entry.label==='favorite')
-        .flatMap(entry=>dishGroupOf({name:entry.name})??[]))
       const slots=claim.settings.days.flatMap(day=>Array.from({length:claim.settings.options},(_,slot)=>({day,slot})))
-      const plan=(external:Recipe[]=[])=>planRecipes({settings:claim.settings,preferences:claim.prefs,history,favorites,
+      const plan=(external:Recipe[]=[])=>planRecipes({settings:claim.settings,preferences:claim.prefs,history,favorites:new Set(),
         slots,kept:claim.catalogKept,limits:claim.mealLimits,external}).map(({recipe})=>({
         ...recipe,allergenKeys:classifyRestrictions(recipe).keys,
       }))

@@ -1,3 +1,4 @@
+import { expandSettings } from './settings-ui'
 import { expect, test, type Page } from '@playwright/test'
 
 const url=process.env.MATVALET_PREVIEW_URL??'http://127.0.0.1:4174/matvalet/preview/'
@@ -6,8 +7,8 @@ const recipeChoices=(page:Page)=>page.locator('.voting-recipes').getByRole('butt
 test('planerar offline och visar begriplig brist utan att spara ett misslyckat försök',async({page,context})=>{
   const external:string[]=[]
   context.on('request',request=>{if(new URL(request.url()).origin!==new URL(url).origin) external.push(request.url())})
-  await page.goto(url)
-  await nav(page,'Mina val')
+  await page.goto(new URL('#vote',url).href)
+  await nav(page,'Veckan')
   await expect(recipeChoices(page)).toHaveCount(2)
   await page.evaluate(async()=>{
     await navigator.serviceWorker.ready
@@ -19,11 +20,12 @@ test('planerar offline och visar begriplig brist utan att spara ett misslyckat f
   await page.reload({waitUntil:'domcontentloaded'})
   await expect(recipeChoices(page)).toHaveCount(2)
   await page.getByRole('button',{name:'Nästa vecka',exact:true}).click()
-  await nav(page,'Inställningar')
+  await nav(page,'Mer')
+  await expandSettings(page)
   await page.getByLabel('Maxpris per portion (kr)').fill('1')
   await page.getByRole('button',{name:'Spara gemensamma inställningar'}).click()
   await expect(page.getByText('Inställningarna sparades för kommande förslag.')).toBeVisible()
-  await nav(page,'Mina val')
+  await nav(page,'Veckan')
   const generate=page.getByRole('button',{name:'Generera matförslag'})
   const saved=()=>page.evaluate(()=>localStorage.getItem('bengtssons-preview-example-v1'))
   const savedBefore=await saved()
@@ -37,51 +39,30 @@ test('planerar offline och visar begriplig brist utan att spara ett misslyckat f
     else await shortage.getByRole('button',{name:'Stäng',exact:true}).click()
     expect(await saved()).toBe(savedBefore)
   }
+  await expandSettings(page)
   await page.getByLabel('Maxpris per portion (kr)').fill('')
   await page.getByRole('button',{name:'Spara gemensamma inställningar'}).click()
-  await nav(page,'Mina val')
+  await nav(page,'Veckan')
   await generate.click()
   await expect(recipeChoices(page)).toHaveCount(2)
   await expect(generate).toHaveCount(0)
   expect(external).toEqual([])
 })
 
-test('MAT-023: hjärtan följer testperson och hushåll utan att påverka röster',async({page,browser})=>{
-  await page.goto(url)
-  await nav(page,'Mina val')
-  await page.getByRole('button',{name:/^Spara som favorit:/}).first().click()
-  await expect(page.getByRole('button',{name:/^Ta bort favorit:/})).toHaveCount(1)
-  await expect(page.getByText('0 av 4 dagar valda')).toBeVisible()
-  await nav(page,'Favoriter')
-  await expect(page.getByRole('region',{name:'Sparade favoriter'}).getByRole('button')).toHaveCount(2)
-  await nav(page,'Inställningar')
-  await page.getByLabel('Testperson för favoriter och matpreferenser').selectOption('guest')
-  await nav(page,'Favoriter')
-  await expect(page.getByRole('heading',{name:'Inga favoriter än'})).toBeVisible()
-  await nav(page,'Inställningar')
-  await page.getByLabel('Testperson för favoriter och matpreferenser').selectOption('you')
-  await nav(page,'Favoriter')
-  await expect(page.getByRole('button',{name:/^Ta bort favorit:/})).toHaveCount(1)
-
-  const otherHouse=new URL(url)
-  otherHouse.searchParams.set('household','2')
-  await page.goto(otherHouse.href)
-  await nav(page,'Favoriter')
-  await expect(page.getByRole('heading',{name:'Inga favoriter än'})).toBeVisible()
-
-  const desktop=await browser.newContext({viewport:{width:1310,height:535}})
-  try {
-    const chromebook=await desktop.newPage()
-    await chromebook.goto(url)
-    await nav(chromebook,'Mina val')
-    await expect(recipeChoices(chromebook)).toHaveCount(2)
-    expect(await chromebook.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1310)
-  } finally {await desktop.close()}
+test('Mer och Veckan saknar favoriter och en publik katalog',async({page})=>{
+  await page.goto(new URL('#vote',url).href)
+  await expect(recipeChoices(page)).toHaveCount(2)
+  await expect(page.getByRole('button',{name:/favorit/i})).toHaveCount(0)
+  await nav(page,'Mer')
+  await expandSettings(page)
+  await expandSettings(page)
+  await expect(page.getByText('Favoriträtter',{exact:true})).toHaveCount(0)
+  await expect(page.getByRole('link',{name:/planeringskatalog/i})).toHaveCount(0)
 })
 
 test('samtidiga flikar kan inte ersätta veckans redan skapade förslag',async({page,context})=>{
-  await page.goto(url)
-  await nav(page,'Mina val')
+  await page.goto(new URL('#vote',url).href)
+  await nav(page,'Veckan')
   await page.getByRole('button',{name:'Nästa vecka',exact:true}).click()
   const other=await context.newPage()
   try {
@@ -109,9 +90,10 @@ test('samtidiga flikar kan inte ersätta veckans redan skapade förslag',async({
 })
 
 test('MAT-031: Bengtssons profil är förberedd och inställningar sparas per hushåll',async({page})=>{
-  await page.goto(url)
-  await nav(page,'Inställningar')
-  const settings=page.getByRole('region',{name:'Matpreferenser',exact:true})
+  await page.goto(new URL('#vote',url).href)
+  await nav(page,'Mer')
+  await expandSettings(page)
+  const settings=page.locator('details[aria-label=Matpreferenser]')
   await expect(settings.getByRole('combobox',{name:'Kyckling',exact:true})).toHaveValue('often')
   await expect(settings.getByRole('combobox',{name:'Nötkött',exact:true})).toHaveValue('often')
   await expect(settings.getByRole('combobox',{name:'Fläskkött',exact:true})).toHaveValue('often')
@@ -122,11 +104,13 @@ test('MAT-031: Bengtssons profil är förberedd och inställningar sparas per hu
   await settings.getByRole('button',{name:'Spara matpreferenser'}).click()
   await expect(settings).toContainText('Fläskkött · max 1 gång per vecka')
   await page.reload()
+  await expandSettings(page)
   await expect(settings.getByRole('combobox',{name:'Fläskkött',exact:true})).toHaveValue('weekly')
   expect(await page.getByLabel('Uteslut ingredienser').inputValue()).toContain('bönor')
   const other=new URL(url)
   other.searchParams.set('household','2')
   other.hash='settings'
   await page.goto(other.href)
+  await expandSettings(page)
   await expect(settings.getByRole('combobox',{name:'Fläskkött',exact:true})).toHaveValue('sometimes')
 })

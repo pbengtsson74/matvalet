@@ -51,7 +51,7 @@ export function dishGroupOf(recipe:Pick<Recipe,'name'|'dishGroup'>) {
   return groups?.size===1?[...groups][0]:undefined
 }
 
-export function finalizedGroups(recipes:Recipe[]) {
+export function finalizedGroups(recipes:Pick<Recipe,'name'|'dishGroup'>[]) {
   const groups=new Set<string>()
   const unmatched=new Set<string>()
   for(const recipe of recipes) {

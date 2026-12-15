@@ -5,15 +5,24 @@ import { createClient } from '@supabase/supabase-js'
 import { isPreview, isStaging, scheduleKey, exampleKeyForHousehold, previewHousehold } from './runtime'
 import { dateAt, decide, defaults, emptyPreferences, groceries, mondayOf, weekAt, type Ingredient, type Item, type Meal, type Preferences, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { priceRecipe, type PriceBook } from '../supabase/functions/_shared/pricing.ts'
-import { finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError, type SelectionShortage } from '../supabase/functions/_shared/catalog/planner.ts'
-import { pilotRecipe, restrictionMatches } from '../supabase/functions/_shared/catalog/catalog.ts'
+import { dishGroupOf, finalizedGroups, planRecipes, planningCatalog, RecipeSelectionError, type SelectionShortage } from '../supabase/functions/_shared/catalog/planner.ts'
+import { restrictionMatches } from '../supabase/functions/_shared/catalog/catalog.ts'
 import { fallback, fits } from '../supabase/functions/_shared/recipes.ts'
+
+export interface HistoryDinner {date:string;name:string;dishGroup?:string}
+
+export async function dinnerHistory():Promise<HistoryDinner[]> {
+  if(!supabase) return withExampleLock(()=>isPreview&&!previewViewerActive()?[]:actualDinners(readExample(),calendarWeek()).sort((a,b)=>b.date.localeCompare(a.date)))
+  const {data,error}=await supabase.rpc('mat_dinner_history')
+  if(error) throw new Error(error.message)
+  return data as HistoryDinner[]
+}
 
 export interface Snapshot {
   shortage?:SelectionShortage
   mealPreferences?:MealPreferences
   pendingInvites?:PendingInvite[]; householdId?:string; systemAdmin?:boolean
-  favorites?:Proposal[]; favoriteMember?:string; unmatchedHistory?:string[]
+  unmatchedHistory?:string[]
   canPlan?:boolean; canGenerate?:boolean; archived?:boolean; replanning?:boolean; archivedPlans?:{id:string;savedAt:string}[]
   me: string; meName: string; admin: boolean; family: string
   settings: Settings; preferences: Preferences; members: {id:string;name:string;done:boolean; role?:'admin'|'member'}[]
@@ -28,9 +37,7 @@ const token = isPreview ? undefined : import.meta.env.VITE_SUPABASE_PUBLISHABLE_
 export const supabase = url && token ? createClient(url,token,{global:{fetch:(input,init)=>fetch(input,{...init,cache:'no-store'})},auth:{persistSession:true,autoRefreshToken:true,...(isStaging?{storageKey:'staging-matvalet-auth'}:{})}}) : null
 export const demo = !supabase
 const dataKey=exampleKeyForHousehold(previewHousehold)
-const favoriteMemberKey=dataKey+'-favorite-member'
 const votingMember=()=>isPreview&&!previewIsAdmin()?'guest':'you'
-const testPerson=()=>isPreview&&(votingMember()==='guest'||(previewHome()?.guest?.id==='guest'&&sessionStorage.getItem(favoriteMemberKey)==='guest'))?'guest':'you'
 const withExampleLock = <T>(run:()=>T,key=dataKey) => isPreview && navigator.locks
   ? navigator.locks.request(key,run)
   : Promise.resolve().then(run)
@@ -89,24 +96,21 @@ function exampleDays(state:Example,week:ExampleWeek,start:string) {
   return {plannedDays,pausedDays,activeDays:plannedDays.filter(day=>!pausedDays.includes(day))}
 }
 
-function exampleHistory(state:Example,start:string,includeCurrent=false,onlyCurrent=false) {
-  return finalizedGroups(Object.entries(state.weeks).flatMap(([date,week])=>{
-    if(date>start||(onlyCurrent&&date!==start)) return []
-    const finalized=[...(week.archivedPlans??[]).map(plan=>plan.state)]
-    if(week.status==='ready'&&(date<start||includeCurrent)) finalized.push(week)
-    return finalized.flatMap(saved=>{
-      const ids=new Set([...(saved.previousFinalized??[]),...saved.meals.flatMap(meal=>[meal.proposal,meal.original])])
-      return saved.proposals.filter(p=>ids.has(p.id)).map(p=>p.recipe)
-    })
-  }))
+function actualDinners(state:Example,before:string) {
+  return Object.entries(state.weeks).flatMap(([start,week])=>week.status==='ready'&&start<before
+    ?week.meals.flatMap(meal=>{
+      const recipe=week.proposals.find(p=>p.id===meal.proposal)?.recipe
+      const name=meal.customName??recipe?.name
+      return name?[{date:dayKey(start,meal.day),name,dishGroup:recipe&&!meal.customName?dishGroupOf(recipe):undefined}]:[]
+    }):[])
+}
+
+function exampleHistory(state:Example,start:string) {
+  return finalizedGroups(actualDinners(state,start))
 }
 
 const householdPreferences=(state:Example)=>[state.preferences,...(state.guestPreferences?[state.guestPreferences]:[])]
-
-function householdFavorites(state:Example,start:string,replanning=false) {
-  const sameWeek=exampleHistory(state,start,replanning,true).groups
-  return new Set(['you','guest'].flatMap(member=>state.favorites?.[member]??[]).filter(group=>!sameWeek.has(group)))
-}
+  .map(preference=>({...preference,favorites:[]}))
 
 const mealPreferencesFor=(state:Example)=>state.mealPreferences??(isPreview&&previewHousehold===1?ownerMealPreferences:defaultMealPreferences)
 
@@ -158,7 +162,7 @@ function fillExampleWeek(state:Example,week:ExampleWeek,start:string) {
       const kept=week.proposals.filter(proposal=>exampleDays(state,week,start).activeDays.includes(proposal.day))
       const slots=days.flatMap(day=>Array.from({length:settings.options},(_,slot)=>({day,slot})))
       const planned=planRecipes({settings,preferences:householdPreferences(state),history:exampleHistory(state,start).groups,
-        favorites:householdFavorites(state,start),slots,kept,limits:weekLimits(state,start)})
+        favorites:new Set(),slots,kept,limits:weekLimits(state,start)})
       week.proposals=[...kept,...planned.map(p=>({...p,id:crypto.randomUUID()}))].sort((a,b)=>a.day-b.day||a.slot-b.slot)
       week.error=null
       delete week.shortage
@@ -233,11 +237,6 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
   const home=isPreview?previewHome():undefined
   const member=votingMember()
   const adminId=home?.adminId??'you'
-  const favoriteMember=testPerson()
-  const favorites=(state.favorites?.[favoriteMember]??[]).flatMap(group=>{
-    const entry=planningCatalog.find(entry=>entry.dishGroup===group)
-    return entry?[{id:'favorite-'+group,day:-1,slot:0,recipe:{...pilotRecipe(entry,entry.recipe.portions),dishGroup:group}}]:[]
-  })
   const history=new Map([[dayKey(currentStart,-14),'paused']])
   for(const [date,value] of Object.entries(state.weeks)) if(value.status==='ready'||value.archivedPlans?.length) history.set(date,'ready')
   for(const date of state.pauses) if(date<currentStart&&!history.has(mondayOf(date))) history.set(mondayOf(date),'paused')
@@ -247,10 +246,10 @@ const makeExampleSnapshot = (requested?: string): Snapshot => {
     ...plan,canPlan:eligible,canGenerate:eligible&&!week.proposals.length&&week.status!=='ready'&&plan.activeDays.length>0,temporaryExclusions:week.temporaryExclusions,mealPreferences:isPreview?mealPreferencesFor(state):undefined,
     error:week.shortage||/^Det behövs \d+ olika rättgrupper, men bara/.test(week.error??'')?null:week.error??(hidden?'Några förslag har blivit spärrade av hushållets inställningar eller en närliggande matsedel. Välj ett tillåtet alternativ.':null),
     shortage:week.shortage,meals:week.meals,items:week.items,
-    archivedPlans:week.archivedPlans?.map(({id,savedAt})=>({id,savedAt})),settings:state.settings,ratings:state.ratings,preferences:favoriteMember==='guest'?(state.guestPreferences??emptyPreferences):state.preferences,
+    archivedPlans:week.archivedPlans?.map(({id,savedAt})=>({id,savedAt})),settings:state.settings,ratings:state.ratings,preferences:member==='guest'?(state.guestPreferences??emptyPreferences):state.preferences,
     pauseDates:state.pauses,start,currentStart,weekId:'example-'+start,family:home?.name??'Min familj',householdId:isPreview?'preview-'+previewHousehold:undefined,
     me:member==='guest'?(home?.guest?.id??'guest'):adminId,meName:member==='guest'?(home?.guest?.name??'Familjemedlem'):state.name,admin:member==='you',systemAdmin:isPreview&&previewIsSystemAdmin(),pendingInvites:isPreview&&member==='you'?previewPendingInvites():undefined,source:isPreview?'catalog':'reserve',attempts:0,
-    ...(isPreview?{favorites,favoriteMember,unmatchedHistory:exampleHistory(state,start,true).unmatched}:{}),
+    ...(isPreview?{unmatchedHistory:exampleHistory(state,start).unmatched}:{}),
     status:!plan.activeDays.length?'paused':closed?'closed':week.status!=='ready'&&
       (isPreview?plan.activeDays.some(day=>!available.some(p=>p.day===day)):!!week.error)?'waiting':week.status,
     members:[{id:adminId,name:state.name,role:'admin',done:week.done.includes('you')},...(!isPreview||home?.guest?[{id:home?.guest?.id??'guest',name:home?.guest?.name??'Familjemedlem',role:'member' as const,done:week.done.includes('guest')}]:[])],
@@ -332,8 +331,8 @@ export async function command(action: string, data: Record<string,unknown> = {})
       if(action==='removeHouseholdMember') clearExampleMemberData(previewHousehold)
       return result
     }
-    if(isPreview&&!previewIsAdmin()&&['reset','favoriteMember','settings','mealPreferences','close','demoGuest'].includes(action)) throw new Error('Bara hushållets administratör kan göra det.')
-    if(isPreview&&(action==='demoGuest'||action==='favoriteMember')&&previewHome()?.guest?.id!=='guest') {
+    if(isPreview&&!previewIsAdmin()&&['reset','settings','mealPreferences','close','demoGuest'].includes(action)) throw new Error('Bara hushållets administratör kan göra det.')
+    if(isPreview&&action==='demoGuest'&&previewHome()?.guest?.id!=='guest') {
       throw new Error('Byt till medlemmens egen flik.')
     }
     return exampleCommand(action,data)
@@ -345,27 +344,10 @@ function exampleCommand(action:string,data:Record<string,unknown>):CommandResult
     if(!isPreview) throw new Error('Återställning kan bara användas i förhandsvisningen.')
     localStorage.removeItem(dataKey)
     localStorage.removeItem(scheduleKey)
-    sessionStorage.removeItem(favoriteMemberKey)
     return {}
   }
   const state=readExample()
   const member=votingMember()
-  if(isPreview&&action==='favoriteMember') {
-    sessionStorage.setItem(favoriteMemberKey,data.member==='guest'?'guest':'you')
-    return {}
-  }
-  if(isPreview&&action==='favorite') {
-    const group=data.group
-    if(typeof group!=='string'||!planningCatalog.some(entry=>entry.dishGroup===group)) throw new Error('Rätten saknar en granskad rättgrupp.')
-    const member=testPerson()
-    if(data.member!==member) throw new Error('Testperson har ändrats. Försök igen.')
-    const saved=new Set(state.favorites?.[member]??[])
-    if(data.selected===true) saved.add(group)
-    else saved.delete(group)
-    state.favorites={...state.favorites,[member]:[...saved]}
-    writeExample(state)
-    return {}
-  }
   if(action==='mealPreferences'){
     if(!isPreview||!validMealPreferences(data.preferences)) throw new Error('Välj en giltig matpreferens för varje kategori.')
     state.mealPreferences=data.preferences
@@ -418,7 +400,7 @@ function exampleCommand(action:string,data:Record<string,unknown>):CommandResult
       break
     }
     case 'preferences':
-      if(testPerson()==='guest') state.guestPreferences=data.preferences as Preferences
+      if(member==='guest') state.guestPreferences=data.preferences as Preferences
       else {state.preferences=data.preferences as Preferences;state.name=String(data.name)}
       break
     case 'customDinner': {
@@ -481,23 +463,6 @@ function exampleCommand(action:string,data:Record<string,unknown>):CommandResult
   }
   writeExample(state)
   return {}
-}
-export async function archivedPlan(start:string,revision:string):Promise<Snapshot> {
-  if(supabase) {
-    const {data,error}=await supabase.rpc('mat_archived_plan',{revision})
-    if(error) throw new Error('Den tidigare planeringen kunde inte hämtas.')
-    return data as Snapshot
-  }
-  return withExampleLock(()=>readExampleArchive(start,revision))
-}
-function readExampleArchive(start:string,revision:string):Snapshot {
-  if(isPreview&&!previewViewerActive()) throw new Error('Ditt medlemskap är inte längre aktivt.')
-  const saved=readExample().weeks[start]?.archivedPlans?.find(plan=>plan.id===revision)?.state
-  if(!saved) throw new Error('Den tidigare planeringen kunde inte hämtas.')
-  const base=makeExampleSnapshot(start)
-  return {...base,archived:true,status:'ready',items:saved.items,meals:saved.meals,proposals:isPreview?saved.proposals.map(p=>({...p,recipe:priceRecipe(p.recipe)})):saved.proposals,
-    members:base.members.map(member=>({...member,done:member.role==='admin'?saved.done.includes('you'):member.id===(saved.finalizedGuest??'guest')&&saved.done.includes('guest')})),
-    ...exampleVotes(saved,previewHome()?.guest?.id??'guest',previewHome()?.adminId??'you')}
 }
 export async function generate(requested?: string) {
   if(supabase) {
