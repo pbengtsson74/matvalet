@@ -255,6 +255,8 @@ test('ensamhushåll kan bekräfta efter sista valet på måndag',async({page})=>
   await register(page,'SoloFix')
   await page.getByLabel('Familjenamn').fill('Solo')
   await page.getByRole('button',{name:'Fortsätt'}).click()
+  await expect(page.getByRole('navigation',{name:'Huvudnavigation'})).toBeVisible()
+  await page.goto('/?week='+nextPlanningWeek()+'#week')
   await page.getByRole('button',{name:'Generera matförslag'}).click()
   for(const day of ['Torsdag','Onsdag','Tisdag','Måndag']){
     await page.getByRole('button',{name:day,exact:true}).click()
