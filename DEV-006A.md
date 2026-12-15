@@ -30,3 +30,5 @@ Kontrollerna nedan operationaliserar T01–T08 och de relevanta tekniska delarna
 | T24–T25 | Inga externa bildanrop, validering av registerfiler och ordinarie regressioner. |
 
 Fem nya enhetstester och fyra riktade Chromium-tester täcker registret och bildvalet. De externa receptuppgifterna i testerna är syntetiska. Befintliga bilder är 344 × 344 px och används i sina nuvarande visuella proportioner. DEV-006B ansvarar för granskning av nya 4:3-motiv.
+
+Lokal verifiering godkände bygg och TypeScript-kontroll, sex Vitest-tester för bildregister och befintlig PWA-identitet samt sex Chromium-tester för bildflöden och katalogpiloten. Ordinarie regressionssvit körs för utvecklingsgrenen. [CI-status för draft-PR #7](https://github.com/pbengtsson74/matvalet/pull/7/checks)
