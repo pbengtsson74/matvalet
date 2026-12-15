@@ -1,3 +1,5 @@
+import { mealEstimate,priceRecipe } from '../supabase/functions/_shared/pricing.ts'
+import type { Meal,Proposal } from '../supabase/functions/_shared/domain.ts'
 import { expandSettings } from './settings-ui'
 import { expect, test, type Page } from '@playwright/test'
 import { dateAt, mondayOf } from '../supabase/functions/_shared/domain.ts'
@@ -74,7 +76,15 @@ test('isolerad förhandsvisning visar rätt vecka, pauser, ursprunglig röst och
   await page.getByRole('button',{name:'Prova familjemedlemmens röst'}).click()
   await title(page,'Matsedel').waitFor()
   const total=page.getByText('Veckans uppskattade kostnad').locator('..').locator('strong')
-  const oldTotal=await total.innerText()
+  const expectedTotal=async()=>{
+    const saved=await page.evaluate(start=>{
+      const state=JSON.parse(localStorage.getItem('bengtssons-preview-example-v1')!)
+      return state.weeks[start] as {meals:Meal[];proposals:Proposal[]}
+    },current)
+    const estimate=mealEstimate(saved.meals,saved.proposals.map(p=>({...p,recipe:priceRecipe(p.recipe)})))
+    return 'ca '+new Intl.NumberFormat('sv-SE').format(Math.round(estimate.total))+' kr'
+  }
+  await expect(total).toHaveText(await expectedTotal())
   await nav(page,'Handla')
   const oldShopping=await page.locator('.shop-list').innerText()
   await nav(page,'Veckan')
@@ -87,7 +97,7 @@ test('isolerad förhandsvisning visar rätt vecka, pauser, ursprunglig röst och
   const changed=await select.locator('option:checked').innerText()
   await page.getByRole('button',{name:'Spara ändring'}).click()
   await expect(title(page,changed)).toBeVisible()
-  await expect(total).not.toHaveText(oldTotal)
+  await expect(total).toHaveText(await expectedTotal())
   await nav(page,'Veckan')
   const row=page.locator('.meal-card').filter({hasText:'Måndag'})
   await expect(row.getByRole('heading',{name:changed,exact:true})).toBeVisible()
