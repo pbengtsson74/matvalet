@@ -90,15 +90,18 @@ test('service worker förladdar neutral bild, cachar visade motiv och ger neutra
     new URL('./food/neutral.svg',preview).pathname,
   ])
   await context.setOffline(true)
-  const decoded=await page.evaluate(async()=>Promise.all(['IMG-041.webp','casserole.webp'].map(async file=>{
+  const decoded=await page.evaluate(async()=>Promise.all(['IMG-041.webp','casserole.webp','neutral.svg'].map(async file=>{
     const image=new Image()
     image.src='./food/'+file
     await image.decode()
-    const response=await fetch(image.src)
-    return {width:image.naturalWidth,height:image.naturalHeight,type:response.headers.get('content-type')}
+    const canvas=document.createElement('canvas')
+    canvas.width=80
+    canvas.height=60
+    const context=canvas.getContext('2d')!
+    context.drawImage(image,0,0,80,60)
+    return {width:image.naturalWidth,height:image.naturalHeight,pixels:canvas.toDataURL()}
   })))
-  expect(decoded).toEqual([
-    {width:800,height:600,type:'image/webp'},
-    {width:800,height:600,type:'image/svg+xml'},
-  ])
+  expect(decoded.map(({width,height})=>[width,height])).toEqual([[800,600],[800,600],[800,600]])
+  expect(decoded[0].pixels).not.toBe(decoded[2].pixels)
+  expect(decoded[1].pixels).toBe(decoded[2].pixels)
 })
