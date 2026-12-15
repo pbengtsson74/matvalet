@@ -229,7 +229,10 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onWeek}: {state:Sna
   const completed=votingDays.filter(d=>state.votes[d]).length
   const all=completed===votingDays.length
   const preferred=state.votes[day]
+  const canConfirm=all&&votingDays.length>0&&!done
   const canClose=state.status==='open'&&state.admin&&state.members.length===2&&all&&votingDays.length>0&&state.members.some(m=>m.id!==state.me&&!m.done)
+  const externalSources=[...new Map(state.proposals.flatMap(({recipe})=>recipe.external?[[recipe.external.source.url,recipe.external.source.name] as const]:[]))]
+  const reserve=state.source==='reserve'&&!state.proposals.some(p=>p.recipe.externalUnavailable)
   return <section className="week-content">
     {state.status==='paused' ? <Empty icon={<CalendarDays/>} title="Planeringsuppehåll" description="Veckan har inga aktiva middagsdagar och kostnaden är 0 kr. Planeringen återupptas efter uppehållet."/>
     : state.status==='generating' ? <Empty icon={<LoaderCircle className="spin"/>} title="Förbereder veckans förslag" description="Det kan ta upp till en minut. Förslagen visas här när de är klara."/>
@@ -272,24 +275,38 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onWeek}: {state:Sna
         <div className="progress-top"><strong>{completed} av {votingDays.length} dagar valda</strong></div>
         <progress value={completed} max={votingDays.length} aria-label="Valda matdagar"/>
       </section>
-      <div className="vote-actions"><button className="secondary" disabled={currentStep===0||busy} onClick={()=>setStep(currentStep-1)}><ChevronLeft size={17}/> Föregående</button>
-        {currentStep<votingDays.length-1?<button className="primary" disabled={!preferred||busy} onClick={()=>setStep(currentStep+1)}>Nästa dag <ArrowRight size={18}/></button>
-          :<button className="primary" disabled={!all||busy||done} onClick={()=>setConfirming(true)}>Bekräfta mina val <Check size={18}/></button>}</div>
+      <div className="vote-actions">
+        <button className="secondary" disabled={currentStep===0||busy} onClick={()=>setStep(currentStep-1)}><ChevronLeft size={17}/> Föregående</button>
+        {canConfirm||canClose
+          ? <button className="primary" disabled={busy} onClick={()=>setConfirming(true)}>{done?'Granska val':'Bekräfta val'} <Check size={18}/></button>
+          : currentStep<votingDays.length-1&&!done&&<button className="primary" disabled={!preferred||busy} onClick={()=>setStep(currentStep+1)}>Nästa dag <ArrowRight size={18}/></button>}
+      </div>
     </>}
-
-    {state.proposals.some(p=>p.recipe.external)?<p><ReceptApiCredit/></p>:state.source==='reserve'&&!state.proposals.some(p=>p.recipe.externalUnavailable)&&<div className="source-note"><Leaf size={17}/><span><strong>Reservrecept</strong> · Från receptsamlingen i Matvalet. Kostnaderna är uppskattningar.</span></div>}
-    {state.source==='catalog'&&<div className="source-note"><Leaf size={17}/> Godkända recept från Matvalets katalog. Kostnaderna uppskattas med den interna prisboken.</div>}
+    {state.proposals.length>0&&<div className="vote-info">
+      {externalSources.length>0&&<div className="vote-credit"><ReceptApiCredit/></div>}
+      <details>
+      <summary>Pris- och receptinformation{reserve&&' · Reservrecept'}</summary>
+      {externalSources.length>0&&<div className="vote-sources">
+        {externalSources.map(([url,name])=><a key={url} href={url} target="_blank" rel="noreferrer">Originalkälla: {name}</a>)}
+      </div>}
+      {reserve&&<p>Reservrecept från Matvalets receptsamling.</p>}
+      {state.source==='catalog'&&<p>Recept från Matvalets interna receptsamling.</p>}
+      {state.proposals.some(p=>p.recipe.pricing)?<PriceNote proposals={state.proposals}/>:<p>Priset uppskattas för mängden som används. Hela förpackningar kan kosta mer.</p>}
+      </details>
+    </div>}
     {state.status==='open'&&state.error&&<p role="status">{state.error}</p>}
-    <PriceNote proposals={state.proposals}/>
-    {canClose&&<button className="secondary" disabled={busy} onClick={()=>setClosing(true)}>Fastställ med mina val</button>}
     {closing&&<Modal title="Fastställ med mina val" close={()=>setClosing(false)}>
       <h2>Fastställ med dina val?</h2><p>Matsedeln och handlingslistan skapas från dina val. Den andra medlemmens röster påverkar inte resultatet.</p>
       <div className="dialog-actions"><button className="secondary" onClick={()=>setClosing(false)}>Avbryt</button>
         <button className="primary" disabled={busy||!canClose} onClick={async()=>{if(await run('close',{confirmed:true})){setClosing(false);onMenu()}}}>Fastställ matsedel</button></div>
     </Modal>}
-    {confirming&&<Modal title="Bekräfta dina val" close={()=>setConfirming(false)}><h2>Bekräfta dina val</h2><p>{state.members.length===1?'Matsedeln fastställs direkt när du bekräftar.':'Dina val låses när båda har bekräftat.'}</p>
+    {confirming&&(canConfirm||canClose)&&<Modal title="Bekräfta dina val" close={()=>setConfirming(false)}><h2>Bekräfta dina val</h2><p>{done?'Dina val är sparade.':state.members.length===1?'Matsedeln fastställs direkt när du bekräftar.':'Dina val låses när båda har bekräftat.'}</p>
       <ul className="summary-list">{votingDays.map(d=><li key={d}><strong>{days[d]}</strong> {state.proposals.find(p=>p.id===state.votes[d])?.recipe.name}</li>)}</ul>
-      <div className="dialog-actions"><button className="secondary" onClick={()=>setConfirming(false)}>Tillbaka</button><button className="primary" disabled={busy} onClick={async()=>{if(await run('confirm')) {setConfirming(false)}}}>Bekräfta <Check size={17}/></button></div>
+      <div className="dialog-actions">
+        <button className="secondary" onClick={()=>setConfirming(false)}>Tillbaka</button>
+        {canClose&&<button className="secondary" disabled={busy} onClick={()=>{setConfirming(false);setClosing(true)}}>Fastställ med mina val</button>}
+        {canConfirm&&<button className="primary" disabled={busy} onClick={async()=>{if(await run('confirm'))setConfirming(false)}}>Bekräfta <Check size={17}/></button>}
+      </div>
     </Modal>}
   </section>
 }
@@ -933,7 +950,7 @@ function App() {
     const updateChromeColor=()=>{
       const dark=theme==='dark'||(theme==='system'&&system.matches)
       document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach(meta=>{
-        meta.content=dark?'#1e2b27':'#f2f4ee'
+        meta.content=dark?'#303a35':'#f2f4ee'
       })
     }
     updateChromeColor()

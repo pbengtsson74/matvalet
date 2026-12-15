@@ -30,7 +30,7 @@ test('DEV-005: två rätter, läsbara kontroller och fyra huvudvyer i båda tema
       }
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
       await expect(page.locator('.recipe-link').first()).toHaveCSS('min-height','44px')
-      await expect(page.locator('body')).toHaveCSS('background-color',colorScheme==='dark'?'rgb(30, 43, 39)':'rgb(242, 244, 238)')
+      await expect(page.locator('body')).toHaveCSS('background-color',colorScheme==='dark'?'rgb(48, 58, 53)':'rgb(242, 244, 238)')
       if(output) await page.screenshot({path:output+'/'+width+'x'+height+'-'+colorScheme+'.png'})
       await cards.first().locator('h3').evaluate(node=>{node.textContent='En extra lång maträttstitel med ugnsrostad potatis, citronsås, rosmarin och grönsaker'})
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
@@ -47,5 +47,57 @@ test('DEV-005: två rätter, läsbara kontroller och fyra huvudvyer i båda tema
       await about.click()
       await expect(page.getByRole('link',{name:/Data från ReceptAPI/})).toBeHidden()
     }
+  }
+})
+
+test('Mjuk salvia har AA-kontrast och externa källor syns i röstning och recept',async({page})=>{
+  await page.emulateMedia({colorScheme:'dark'})
+  await page.goto(new URL('#vote',preview).href)
+  const choice=page.locator('.recipe-choice').first()
+  await choice.click()
+  await expect(choice).toHaveAttribute('aria-pressed','true')
+  await page.evaluate(()=>{
+    const key='bengtssons-preview-example-v1'
+    const state=JSON.parse(localStorage.getItem(key)!)
+    const active=Object.values(state.weeks as Record<string,{proposals:{recipe:Record<string,unknown>}[];status:string}>).find(week=>week.status==='open')!
+    active.proposals[0].recipe.external={
+      slug:'syntetisk',expiresAt:new Date(Date.now()+86400000).toISOString(),
+      source:{name:'Syntetisk originalkälla',url:'https://example.test/recept'},allergens:[],
+    }
+    localStorage.setItem(key,JSON.stringify(state))
+  })
+  await page.reload()
+  const checkContrast=async (foreground:string,background=foreground,minimum=4.5)=>{
+    const fg=await page.locator(foreground).first().evaluate(node=>getComputedStyle(node).color)
+    const bg=await page.locator(background).first().evaluate(node=>getComputedStyle(node).backgroundColor)
+    const luminance=(value:string)=>value.match(/\d+/g)!.slice(0,3).map(Number)
+      .map(channel=>channel/255).map(channel=>channel<=0.04045?channel/12.92:((channel+0.055)/1.055)**2.4)
+      .reduce((sum,channel,index)=>sum+channel*[0.2126,0.7152,0.0722][index],0)
+    const [high,low]=[luminance(fg),luminance(bg)].sort((a,b)=>b-a)
+    expect((high+0.05)/(low+0.05),foreground+' on '+background).toBeGreaterThanOrEqual(minimum)
+  }
+  await expect(page.locator('.topbar')).toHaveCSS('background-color','rgb(53, 71, 62)')
+  await expect(page.locator('.step.current')).toHaveCSS('background-color','rgb(104, 136, 117)')
+  await checkContrast('.topbar .top-avatar','.topbar')
+  await checkContrast('.step.current .step-label','.step.current')
+  await checkContrast('.recipe-card:not(.selected)')
+  await checkContrast('.vote-meta','.recipe-card')
+  await checkContrast('.vote-credit a','body')
+  await expect(page.locator('.vote-credit').getByRole('link')).toHaveAttribute('href','https://receptapi.se/')
+  const info=page.locator('.vote-info')
+  await info.locator('summary').click()
+  await expect(info.getByRole('link',{name:/Originalkälla/})).toHaveAttribute('href','https://example.test/recept')
+  await page.locator('.recipe-link').first().click()
+  const recipe=page.getByRole('dialog')
+  await expect(recipe.getByRole('link',{name:'Syntetisk originalkälla'})).toHaveAttribute('href','https://example.test/recept')
+  await expect(recipe.getByRole('link',{name:/Data från ReceptAPI/})).toBeVisible()
+  await checkContrast('dialog')
+  await checkContrast('dialog .allergy-note')
+  await recipe.getByRole('button',{name:'Stäng',exact:true}).click()
+  const nav=page.getByRole('navigation',{name:'Huvudnavigation'})
+  for(const name of ['Handla','Historik','Mer']){
+    await nav.getByRole('button',{name,exact:true}).click()
+    await checkContrast('main','body')
+    await checkContrast('.nav-link.active')
   }
 })

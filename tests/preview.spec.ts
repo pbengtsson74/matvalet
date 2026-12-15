@@ -22,7 +22,7 @@ async function schedule(page:Page,from:string,to:string,restore=false) {
   await page.getByRole('button',{name:'Bekräfta ändring'}).click()
 }
 async function confirm(page:Page) {
-  await page.getByRole('button',{name:'Bekräfta mina val'}).click()
+  await page.getByRole('button',{name:'Bekräfta val'}).click()
   await page.getByRole('dialog').getByRole('button',{name:'Bekräfta',exact:true}).click()
 }
 
@@ -252,7 +252,7 @@ test('receptdialogen behåller stängningsknappen vid skrollning och följer val
     await page.setViewportSize({width,height})
     for(const theme of ['light','dark'] as const){
       await page.emulateMedia({colorScheme:theme})
-      await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute('content',theme==='dark'?'#1e2b27':'#f2f4ee')
+      await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute('content',theme==='dark'?'#303a35':'#f2f4ee')
       await page.getByRole('button',{name:/Visa recept för/}).first().click()
       const dialog=page.getByRole('dialog')
       const firstIngredient=dialog.locator('.ingredients strong').first()

@@ -624,17 +624,19 @@ body {font-size:15px}
   --choice-fill:#dce8cf;
 }
 :root[data-theme=dark] {
-  --bg:#1e2b27; --surface:#2d3d36; --ink:#e6eee2;
-  --sidebar:#2d3d36; --soft:#3c5045; --soft-alt:#3c5045;
-  --accent:#dce8cf; --accent-deep:#e6eee2; --accent-ink:#30473f;
-  --selected:#3c5045; --muted:#c5d3c9; --subtle:#c5d3c9;
+  --bg:#303a35; --surface:#46534b; --ink:#f1f3ed;
+  --sidebar:#35473e; --header:#35473e; --soft:#505e55; --soft-alt:#505e55;
+  --accent:#dce8cf; --accent-deep:#f1f3ed; --accent-ink:#26352c;
+  --selected:#505e55; --muted:#e0e7dc; --subtle:#e0e7dc;
+  --line:#78897e; --control-line:#b0beb1; --status:#b9d1ae; --active-day:#688875; --active-day-ink:#111b14;
 }
 @media (prefers-color-scheme:dark) {
   :root:not([data-theme=light]) {
-    --bg:#1e2b27; --surface:#2d3d36; --ink:#e6eee2;
-    --sidebar:#2d3d36; --soft:#3c5045; --soft-alt:#3c5045;
-    --accent:#dce8cf; --accent-deep:#e6eee2; --accent-ink:#30473f;
-    --selected:#3c5045; --muted:#c5d3c9; --subtle:#c5d3c9;
+    --bg:#303a35; --surface:#46534b; --ink:#f1f3ed;
+    --sidebar:#35473e; --header:#35473e; --soft:#505e55; --soft-alt:#505e55;
+    --accent:#dce8cf; --accent-deep:#f1f3ed; --accent-ink:#26352c;
+    --selected:#505e55; --muted:#e0e7dc; --subtle:#e0e7dc;
+    --line:#78897e; --control-line:#b0beb1; --status:#b9d1ae; --active-day:#688875; --active-day-ink:#111b14;
   }
 }
 .topbar {background:var(--header);color:#e6eee2}
@@ -644,8 +646,8 @@ body {font-size:15px}
 .view-heading {font-size:clamp(26px,3vw,39px);line-height:1.12}
 .week-content .step-grid {grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .week-content .step {min-height:44px;background:var(--soft-alt);border-radius:11px}
-.week-content .step.current {background:#52705e;border:0}
-.week-content .step.current .step-label {color:#fff}
+.week-content .step.current {background:var(--active-day,#52705e);border:0}
+.week-content .step.current .step-label {color:var(--active-day-ink,#fff)}
 .week-content .daily {margin-top:8px}
 .voting-recipes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .voting-recipes .recipe-card {min-width:0;display:grid;grid-template-rows:1fr auto;overflow:hidden}
@@ -658,7 +660,15 @@ body {font-size:15px}
 .voting-recipes .choice-pill {position:absolute;top:11px;right:11px;margin:0;padding:3px 7px;background:#dce8cf;color:#30473f}
 .voting-recipes .proposal-actions {padding:0 6px 3px;justify-content:stretch}
 .voting-recipes .recipe-link {width:100%;min-height:44px;margin:0;padding:0 4px;justify-content:center}
-.week-content .vote-progress {padding:5px 10px;margin-top:8px;box-shadow:none}
+.week-content .vote-progress {display:flex;align-items:center;gap:12px;padding:3px 0;margin-top:5px;border:0;box-shadow:none}
+.week-content .progress-top strong {padding:0;background:none;white-space:nowrap}
+.week-content .vote-progress progress {min-width:0;margin:0;height:6px}
+.vote-info {color:var(--muted);font-size:13px;border-top:1px solid var(--line)}
+.vote-info summary {min-height:44px;align-content:center;cursor:pointer}
+.vote-credit {padding-top:7px}
+.vote-info p {margin:0 0 7px}
+.vote-info .source-note {margin:0}
+.vote-sources {display:grid;gap:6px;margin-bottom:8px}
 .week-content .vote-actions {position:static;margin:8px 0;gap:6px;background:none;border:0;padding:0}
 .vote-actions button {min-width:0}
 .vote-saved {font-size:13px;margin:0 0 7px}
@@ -694,3 +704,9 @@ details.settings-card[open] > summary {margin-bottom:8px;border-bottom:1px solid
 }
 .vote-saved h2 {display:inline;font-size:inherit}
 .topbar .top-avatar {color:#e6eee2}
+:root[data-theme=dark] :is(.workspace,dialog,.auth-page) a:any-link {color:var(--accent)}
+:root[data-theme=dark] :is(.secondary,input:not([type=checkbox]),select,textarea,.compact-week) {border-color:var(--control-line)}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme=light]) :is(.workspace,dialog,.auth-page) a:any-link {color:var(--accent)}
+  :root:not([data-theme=light]) :is(.secondary,input:not([type=checkbox]),select,textarea,.compact-week) {border-color:var(--control-line)}
+}

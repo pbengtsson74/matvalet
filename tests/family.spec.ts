@@ -14,13 +14,16 @@ async function navToMenu(page:Page) {
   await page.getByRole('navigation').getByRole('button',{name:'Veckan'}).click()
   await expect(page.getByRole('heading',{name:'Matsedel',exact:true})).toBeVisible()
 }
-async function vote(page:Page,index:number) {
+async function selectMeals(page:Page,index:number) {
   for(let i=0;i<4;i++){
     await page.locator('.voting-recipes').getByRole('button',{name:/^Välj /}).nth(index).click()
     await expect(page.getByText((i+1)+' av 4 dagar valda')).toBeVisible()
     if(i<3) await page.getByRole('button',{name:'Nästa dag'}).click()
   }
-  await page.getByRole('button',{name:'Bekräfta mina val'}).click()
+}
+async function vote(page:Page,index:number) {
+  await selectMeals(page,index)
+  await page.getByRole('button',{name:'Bekräfta val'}).click()
   await page.getByRole('dialog').getByRole('button',{name:'Bekräfta',exact:true}).click()
 }
 test('två konton röstar, delar uppdaterad handlingslista och öppnar historik på mobil',async({browser,page})=>{
@@ -33,7 +36,7 @@ test('två konton röstar, delar uppdaterad handlingslista och öppnar historik 
   await page.getByRole('button',{name:'Nästa vecka',exact:true}).click()
   await page.getByRole('button',{name:'Generera matförslag',exact:true}).click()
   await expect(page.locator('.voting-recipes').getByRole('button',{name:/^Välj /})).toHaveCount(2)
-  await expect(page.getByText('Reservrecept',{exact:true})).toBeVisible()
+  await expect(page.locator('.vote-info summary').getByText(/Reservrecept/)).toBeVisible()
   await expect(page.getByRole('heading',{name:'Veckan',exact:true})).toBeVisible()
   const thumbnail=page.locator('.recipe-card img').first()
   await thumbnail.scrollIntoViewIfNeeded()
@@ -89,7 +92,7 @@ test('två konton röstar, delar uppdaterad handlingslista och öppnar historik 
   await expect(page.getByRole('button',{name:'Välj '+ownRecipe,exact:true})).toHaveAttribute('aria-pressed','true')
   await expect(page.getByRole('heading',{name:'Dina val är sparade'})).not.toBeVisible()
   await page.getByRole('button',{name:'Torsdag',exact:true}).click()
-  await page.getByRole('button',{name:'Bekräfta mina val'}).click()
+  await page.getByRole('button',{name:'Bekräfta val'}).click()
   await page.getByRole('dialog').getByRole('button',{name:'Bekräfta',exact:true}).click()
   await expect(page.getByRole('heading',{name:'Dina val är sparade'})).toBeVisible()
 
@@ -224,17 +227,48 @@ test('medlemmen kan starta nästnästa vecka och ägaren kan fastställa manuell
     await expect(member.getByRole('button',{name:'Nästa vecka',exact:true})).toBeDisabled()
     await member.getByRole('button',{name:'Generera matförslag'}).click()
     await expect(page.locator('.voting-recipes').getByRole('button',{name:/^Välj /})).toHaveCount(2,{timeout:10000})
-    await expect(member.getByRole('button',{name:'Fastställ med mina val'})).toHaveCount(0)
+    await selectMeals(member,1)
+    await member.getByRole('button',{name:'Bekräfta val'}).click()
+    await expect(member.getByRole('dialog').getByRole('button',{name:'Fastställ med mina val'})).toHaveCount(0)
+    await member.getByRole('dialog').getByRole('button',{name:'Tillbaka'}).click()
     await vote(page,0)
-    const close=page.getByRole('button',{name:'Fastställ med mina val'})
+    await expect(page.getByRole('button',{name:'Fastställ med mina val'})).toHaveCount(0)
+    const review=page.getByRole('button',{name:'Granska val'})
+    await review.click()
+    const close=page.getByRole('dialog',{name:'Bekräfta dina val'}).getByRole('button',{name:'Fastställ med mina val'})
     await close.click()
     const modal=page.getByRole('dialog',{name:'Fastställ med mina val'})
     await modal.getByRole('button',{name:'Avbryt'}).click()
     await expect(page.getByRole('heading',{name:'Dina val är sparade'})).toBeVisible()
+    await expect(page.getByRole('heading',{name:'Matsedel',exact:true})).toHaveCount(0)
+    await review.click()
     await close.click()
     await modal.getByRole('button',{name:'Fastställ matsedel'}).click()
     await expect(page.getByText('Fastställd av ägaren',{exact:true})).toHaveCount(4)
     await expect(page.getByRole('button',{name:'Planera om veckan'})).toHaveCount(0)
     await expect(member.getByRole('heading',{name:'Matsedel',exact:true})).toBeVisible({timeout:10000})
   } finally {await second.close()}
+})
+
+test('ensamhushåll kan bekräfta efter sista valet på måndag',async({page})=>{
+  await page.goto('/#vote')
+  await register(page,'SoloFix')
+  await page.getByLabel('Familjenamn').fill('Solo')
+  await page.getByRole('button',{name:'Fortsätt'}).click()
+  await page.getByRole('button',{name:'Generera matförslag'}).click()
+  for(const day of ['Torsdag','Onsdag','Tisdag','Måndag']){
+    await page.getByRole('button',{name:day,exact:true}).click()
+    await page.getByRole('button',{name:/^Välj /}).first().click()
+  }
+  const confirm=page.getByRole('button',{name:'Bekräfta val',exact:true})
+  await confirm.click()
+  const modal=page.getByRole('dialog',{name:'Bekräfta dina val'})
+  await expect(modal.getByText('Matsedeln fastställs direkt när du bekräftar.')).toBeVisible()
+  await expect(modal.getByRole('button',{name:'Fastställ med mina val'})).toHaveCount(0)
+  await modal.getByRole('button',{name:'Tillbaka'}).click()
+  await expect(page.getByText('4 av 4 dagar valda')).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Matsedel',exact:true})).toHaveCount(0)
+  await confirm.click()
+  await modal.getByRole('button',{name:'Bekräfta',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Matsedel',exact:true})).toBeVisible()
 })

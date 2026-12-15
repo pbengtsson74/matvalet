@@ -10,7 +10,7 @@ async function vote(page:Page,alternative:number) {
     await page.locator('.voting-recipes').getByRole('button',{name:/^Välj /}).nth(alternative).click()
   }
   await expect(page.getByText('4 av 4 dagar valda')).toBeVisible()
-  await page.getByRole('button',{name:'Bekräfta mina val'}).click()
+  await page.getByRole('button',{name:'Bekräfta val'}).click()
   await page.getByRole('dialog').getByRole('button',{name:'Bekräfta',exact:true}).click()
 }
 
