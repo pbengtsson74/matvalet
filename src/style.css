@@ -676,6 +676,8 @@ body {font-size:15px}
 .week-view .meal-card {padding:10px;gap:8px}
 .week-view .meal-card .result-note {margin:4px 0}
 .history-list,.settings-grid {display:grid;gap:10px;align-items:start}
+.settings-grid {gap:8px}
+.settings-grid > .settings-card {margin:0}
 .settings-grid .view-heading {grid-column:1/-1}
 details.settings-card {padding:0 14px}
 details.settings-card > summary {cursor:pointer;min-height:49px;align-content:center;font-weight:720;overflow-wrap:anywhere}
