@@ -455,7 +455,7 @@ function ShopView({state,busy,run,onMenu,onWeek,notice}: {state:Snapshot;busy:bo
     try {await navigator.clipboard.writeText(text);notice('Handlingslistan kopierades.')} catch {notice('Det gick inte att kopiera från den här enheten.')}
   }
   return <>
-    <div className="vote-title"><h1>Handlingslista</h1><WeekNavigation state={state} onWeek={onWeek}/></div>
+    <div className="vote-title shop-title"><h1>Handlingslista</h1><WeekNavigation state={state} onWeek={onWeek}/></div>
     {state.status==='ready'&&<section className="shop-overview panel" aria-label="Veckans inköp">
       <div><ShoppingBasket size={20}/><span><strong>{items.length} varor</strong><small>{items.filter(i=>!i.checked&&!i.home).length} kvar att köpa</small></span></div>
       <div><Coins size={20}/><span><strong>{estimate.known?'ca '+money(estimate.total):'Okänt pris'}</strong><small>{estimate.known===estimate.count?'Beräknad receptkostnad':`Ofullständig delsumma · ${estimate.known} av ${estimate.count} middagar ingår`}</small></span></div>
@@ -471,7 +471,7 @@ function ShopView({state,busy,run,onMenu,onWeek,notice}: {state:Snapshot;busy:bo
           <label className="check-label"><input type="checkbox" aria-label={'Bocka av '+i.name} checked={!!i.checked} disabled={busy} onChange={e=>void run('item',{key:i.key,patch:{checked:e.target.checked,home:false,changed:false}})}/><span><span>{i.name}</span>{i.manual&&<small>Manuell vara</small>}{i.checked?<small>Köpt</small>:i.home&&<small>Finns hemma</small>}{i.changed&&<small>Ändrad mängd</small>}{i.purchasedAmount!==undefined&&(i.purchasedAmount!==i.amount||i.purchasedUnit!==i.unit)&&<small>Inköpt: {fmt.format(i.purchasedAmount)} {i.purchasedUnit}</small>}</span></label>
           <button className="secondary shop-home" aria-label={'Hemma: '+i.name} aria-pressed={!!i.home} disabled={busy}
             onClick={()=>void run('item',{key:i.key,patch:{home:!i.home,checked:false,changed:false}})}><House size={14} aria-hidden="true"/> Hemma</button>
-          <button className="text-button" aria-label={'Ändra '+i.name} onClick={()=>{setAmount(String(i.amount));setName(i.name);setUnit(i.unit);setGroup(i.group);setEditing(i)}}>{fmt.format(i.amount)} {i.unit} <ChevronDown size={16}/></button>
+          <button className="text-button shop-edit" aria-label={'Ändra '+i.name} onClick={()=>{setAmount(String(i.amount));setName(i.name);setUnit(i.unit);setGroup(i.group);setEditing(i)}}><span className="shop-amount">{fmt.format(i.amount)} {i.unit}</span><ChevronDown size={16} aria-hidden="true"/></button>
         </div>)}</section>
       })}</div>
     {exporting&&<Modal title="Exportera till butik" close={()=>setExporting(false)}>

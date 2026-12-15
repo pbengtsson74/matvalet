@@ -165,16 +165,41 @@ svg {flex-shrink:0;vertical-align:middle}
 .history h2 svg,.settings-card h2 svg {color:var(--accent)}
 .history-row {display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;background:none;color:var(--ink);border:0;border-top:1px solid var(--line);text-align:left;font-size:14px}
 .history-row span:last-child {color:var(--subtle);display:flex;align-items:center;gap:7px;font-size:12px}
+.shop-title {flex-wrap:wrap}
 .shop-tools {margin-bottom:15px;flex-wrap:wrap}
 .shop-tools>div {display:flex;gap:8px}
 .shop-list {display:grid;gap:12px}
 .shop-group {padding:13px 15px}
 .shop-group h2 {font-size:15px;color:var(--accent-deep);margin:3px 0 8px}
-.shop-row {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;border-top:1px solid var(--line)}
-.shop-row label {flex:1}
+.shop-row {
+  --shop-gap:6px;
+  --shop-quantity:5rem;
+  --shop-chevron:16px;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 4.875rem calc(var(--shop-quantity) + var(--shop-gap) + var(--shop-chevron));
+  align-items:center;
+  gap:var(--shop-gap);
+  min-height:48px;
+  border-top:1px solid var(--line);
+}
+.shop-row .check-label {
+  display:grid;
+  grid-template-columns:24px minmax(0,1fr);
+  gap:var(--shop-gap);
+  min-width:0;
+  min-height:var(--touch);
+  overflow-wrap:anywhere;
+}
+.shop-row .check-label input {justify-self:center;margin:0}
 .shop-row small {display:block;color:var(--accent-deep);font-size:10px}
 .shop-row.complete label>span {color:var(--subtle);text-decoration:line-through}
-.shop-row .text-button {white-space:nowrap}
+.shop-row .shop-edit {
+  display:grid;
+  grid-template-columns:var(--shop-quantity) var(--shop-chevron);
+  gap:var(--shop-gap);
+  padding-inline:0;
+}
+.shop-amount {text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 form {display:grid;gap:12px}
 form > .primary {justify-self:start}
 label:not(.check-label) {display:grid;gap:5px;font-weight:650;font-size:13px}
@@ -441,10 +466,7 @@ dialog::backdrop {background:#14231cb0}
 .store-export-links a {text-decoration:none}
 .store-export-text {background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}
 
-.shop-row {gap:6px}
-.shop-row label {min-width:0;overflow-wrap:anywhere}
-.shop-row .shop-home {padding:4px 7px;gap:4px;font-size:12px;flex-shrink:0}
-.shop-row .text-button {padding-inline:3px}
+.shop-row .shop-home {padding:4px 7px;gap:4px;font-size:12px;justify-content:center}
 .shop-row.at-home .shop-home {background:var(--soft);color:var(--accent-deep);border-color:var(--accent)}
 .proposal-actions {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .proposal-actions button {min-height:44px}
