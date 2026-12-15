@@ -2,7 +2,7 @@ import { receptApiAttribution, receptApiHome } from '../supabase/functions/_shar
 import { categoryLabels, frequencies, type MealPreferences } from '../supabase/functions/_shared/catalog/meal-preferences.ts'
 import React, { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowLeft, ArrowRight, Bell, RefreshCw, CalendarDays, Coins, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, CookingPot, History, House, Leaf, LoaderCircle, Plus, Settings as Gear, Settings2, ShoppingBasket, UsersRound, Utensils, X } from 'lucide-react'
+import { ArrowRight, Bell, RefreshCw, CalendarDays, Coins, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, CookingPot, History, House, Leaf, LoaderCircle, Plus, Settings as Gear, Settings2, ShoppingBasket, UsersRound, Utensils, X } from 'lucide-react'
 import { command, dinnerHistory, demo, generate, snapshot, supabase, type CommandResult, type HistoryDinner, type Snapshot } from './api'
 import { dateAt, days, groups, isoWeek, mondayOf, scale, units, type Item, type Proposal, type Settings } from '../supabase/functions/_shared/domain.ts'
 import { mealEstimate, priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.ts'
@@ -178,9 +178,6 @@ function FoodPhoto({recipe}: {recipe:Proposal['recipe']}) {
 }
 function RecipeMeta({recipe, portions=recipe.portions}: {recipe:Proposal['recipe'];portions?:number}) {
   return <div className="meta recipe-meta"><span><Clock3 size={15}/> {recipe.minutes} min</span><span><UsersRound size={15}/> {portions} port.</span><span><Coins size={15}/> ca {money(recipeCost(recipe,portions)/portions)} per portion</span></div>
-}
-function PageTitle({label,title,description,aside}: {label:string;title:string;description:string;aside?:ReactNode}) {
-  return <header className="page-title"><div><div className="eyebrow"><span className="eyebrow-line"/>{label}</div><h1>{title}</h1><p>{description}</p></div>{aside}</header>
 }
 function WeekNavigation({state,onWeek}: {state:Snapshot;onWeek:(start?:string)=>void}) {
   const relative=(days:number)=>dateAt(state.start,days).toISOString().slice(0,10)
