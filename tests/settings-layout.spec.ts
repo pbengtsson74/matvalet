@@ -47,3 +47,41 @@ for(const [width,height] of [[320,568],[360,640],[390,844],[412,915],[1366,768]]
     }
   })
 }
+
+for(const role of ['systemadministratör','hushållsägare','medlem'] as const){
+  test(`Installera och Om ligger sist under Mer för ${role}`,async({page})=>{
+    if(role==='medlem') await page.addInitScript(()=>{
+      sessionStorage.setItem('bengtssons-preview-household-simulation-viewer',JSON.stringify({household:2,id:'guest'}))
+    })
+    const url=new URL('#settings',preview)
+    if(role!=='systemadministratör') url.searchParams.set('household','2')
+    const expected=[
+      'Hushåll','Mina matpreferenser','Gemensamma matval',
+      ...(role==='systemadministratör'?['Systemadministration']:[]),
+      'Matpreferenser','Utseende',
+      ...(role!=='medlem'?['Veckans röstning']:[]),
+      'Notiser och planering','Planeringsuppehåll',
+      ...(role!=='medlem'?['Testverktyg']:[]),
+      'Installera Matvalet','Om Matvalet',
+    ]
+    for(const [width,height] of [[390,844],[1366,768]]){
+      await page.setViewportSize({width,height})
+      for(const colorScheme of ['light','dark'] as const){
+        await page.emulateMedia({colorScheme})
+        await page.goto(url.href)
+        const summaries=page.locator('.settings-grid > details > summary')
+        await expect(summaries).toHaveText(expected)
+        const install=summaries.nth(expected.length-2)
+        await install.click()
+        const instructions=install.locator('..')
+        await expect(instructions.getByText('Android',{exact:true})).toBeVisible()
+        await expect(instructions.getByText('iPhone',{exact:true})).toBeVisible()
+        await install.click()
+        const about=summaries.last()
+        await about.click()
+        await expect(about.locator('..').getByRole('link',{name:/Data från ReceptAPI/})).toHaveAttribute('href','https://receptapi.se/')
+        await about.click()
+      }
+    }
+  })
+}

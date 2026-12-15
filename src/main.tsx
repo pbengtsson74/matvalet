@@ -900,8 +900,6 @@ function SettingsView({state,busy,run,theme,setTheme,notice,onWeek}: {state:Snap
       <p>Tidigare fastställda rätter spärras i kommande planering.</p>
       {state.error&&<p role="status">{state.error}</p>}
     </details>}
-    <details className="settings-card panel"><summary>Installera Matvalet</summary><p><strong>Android</strong> Öppna Chrome-menyn och välj Installera app eller Lägg till på startskärmen.</p><p><strong>iPhone</strong> Öppna i Safari, tryck på Dela och välj Lägg till på hemskärmen.</p></details>
-    <details className="settings-card panel"><summary>Om Matvalet</summary><p><ReceptApiCredit/></p></details>
     <Notifications state={state} notice={notice} onWeek={onWeek}/>
     <PlanningPause key={state.start} state={state} busy={busy} run={run} notice={notice} onWeek={onWeek}/>
     {demo&&!isPreview&&<details className="settings-card panel"><summary>Simulerat prisunderlag</summary><p>Prova uppdatering, äldre priser, reservvärden och API-avbrott med testdata.</p><div className="settings-actions">
@@ -913,6 +911,8 @@ function SettingsView({state,busy,run,theme,setTheme,notice,onWeek}: {state:Snap
       </div>
       {!!state.unmatchedHistory?.length&&<p>Historik utan säker rättgrupp: {state.unmatchedHistory.join(', ')}.</p>}
       <p>Börja om med en ny syntetisk omröstning. Sparade testveckor och uppehåll rensas i den här webbläsaren.</p><button className="secondary" disabled={busy} onClick={()=>void run('reset').then(result=>{if(result)notice('Förhandsvisningen återställdes.')})}>Återställ förhandsvisningen</button></details>}
+    <details className="settings-card panel"><summary>Installera Matvalet</summary><p><strong>Android</strong> Öppna Chrome-menyn och välj Installera app eller Lägg till på startskärmen.</p><p><strong>iPhone</strong> Öppna i Safari, tryck på Dela och välj Lägg till på hemskärmen.</p></details>
+    <details className="settings-card panel"><summary>Om Matvalet</summary><p><ReceptApiCredit/></p></details>
     {!demo&&<button className="text-button quiet" disabled={busy} onClick={()=>void disconnectPush().finally(()=>supabase?.auth.signOut())}>Logga ut</button>}
   </>
 }
