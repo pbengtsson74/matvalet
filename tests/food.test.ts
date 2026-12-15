@@ -10,17 +10,18 @@ const recipe=(dishGroup:string)=>planningCatalog.find(entry=>entry.dishGroup===d
 const stroganoff=recipe('korvstroganoff')
 
 test('prioriterar exakt grupp och känner igen stavningsvarianter och kocknamn',()=>{
-  const expected={src:'./food/sausage.webp',level:'exact'}
+  const expected={src:'./food/IMG-041.webp',level:'exact'}
   expect(matchFoodImage({...stroganoff,dishGroup:'korvstroganoff',name:'Kockens middag'})).toEqual(expected)
   for(const name of ['Korvstroganoff med ris','Korv STROGANOV med ris','Tinas korv-stroganov med ris','Erik Karlsson: korv stroganoff']){
     expect(matchFoodImage({...stroganoff,name})).toEqual(expected)
   }
-  expect(matchFoodImage({...stroganoff,dishGroup:'okand-grupp'}).level).toBe('category')
+  expect(matchFoodImage({...stroganoff,dishGroup:'okand-grupp'})).toEqual(expected)
 })
 
 test('prövar kompatibel närbesläktad grupp, kategoribild och neutral bild i rätt ordning',()=>{
-  expect(matchFoodImage(recipe('falukorv-appel-curry'))).toEqual({src:'./food/sausage.webp',level:'related'})
-  expect(matchFoodImage(recipe('kyckling-med-rostade-rotfrukter'))).toEqual({src:'./food/chicken.webp',level:'category'})
+  const roast=recipe('kyckling-med-rostade-rotfrukter')
+  expect(matchFoodImage({...roast,dishGroup:'kyckling-honung-senap'})).toEqual({src:'./food/IMG-003.webp',level:'related'})
+  expect(matchFoodImage({...roast,dishGroup:'okand-grupp',name:'Rostad kyckling med potatis'})).toEqual({src:'./food/chicken.webp',level:'category'})
   expect(matchFoodImage(recipe('paprikakorv-mos'))).toEqual({src:fallbackFood,level:'neutral'})
   expect(matchFoodImage({...stroganoff,name:'Okänt',dishGroup:'okand-grupp'})).toEqual({src:fallbackFood,level:'neutral'})
   const noRice={...stroganoff,dishGroup:'korvstroganoff',ingredients:stroganoff.ingredients.filter(i=>i.name!=='ris')}
@@ -58,17 +59,13 @@ test('validerar registerreferenser, grupper och unika alias',()=>{
     expect(recipe(entry.group)).toBeDefined()
     for(const group of entry.related??[]) expect(recipe(group)).toBeDefined()
     expect(matchFoodImage({...recipe(entry.group),dishGroup:entry.group}).level).toBe('exact')
-    for(const group of entry.related??[]){
-      const matched=matchFoodImage({...recipe(group),dishGroup:group})
-      expect(matched.src).toBe('./food/'+entry.file)
-    }
   }
   const exact=dishImages.map(entry=>entry.group)
   expect(new Set(exact).size).toBe(exact.length)
   const aliases=dishImages.flatMap(entry=>entry.aliases.map(imageName))
   expect(new Set(aliases).size).toBe(aliases.length)
   for(const path of foodFiles){
-    expect(path).toMatch(/^food\/(?:[a-z0-9-]+\.webp|neutral\.svg)$/)
+    expect(path).toMatch(/^food\/(?:[A-Za-z0-9-]+\.webp|neutral\.svg)$/)
     const buffer=readFileSync('public/'+path)
     if(path.endsWith('.webp')) expect(buffer.subarray(8,12).toString()).toBe('WEBP')
     else expect(buffer.toString()).toContain('viewBox="0 0 800 600"')

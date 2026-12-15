@@ -22,17 +22,21 @@ async function seedPhotoWeek(page:Page){
   await page.goto(new URL('#vote',preview).href)
 }
 
-test('extern och intern rätt delar lokal bild i omröstning och recept',async({page})=>{
+for(const theme of ['light','dark'] as const) test(`extern och intern rätt delar lokal bild i omröstning och recept: ${theme}`,async({page})=>{
+  await page.emulateMedia({colorScheme:theme})
+  await page.setViewportSize(theme==='light'?{width:390,height:844}:{width:1366,height:768})
   const outside:string[]=[]
   page.on('request',req=>{if(req.resourceType()==='image'&&/^https?:/.test(req.url())&&new URL(req.url()).origin!==new URL(preview).origin)outside.push(req.url())})
   await seedPhotoWeek(page)
+  await expect(page.locator('meta[name=theme-color]').first()).toHaveAttribute('content',theme==='dark'?'#303a35':'#f2f4ee')
   const choices=page.locator('.voting-recipes article')
   await expect(choices).toHaveCount(2)
   for(const entry of await choices.all()){
-    await expect(entry.locator('img')).toHaveAttribute('src','./food/sausage.webp')
+    await expect(entry.locator('img')).toHaveAttribute('src','./food/IMG-041.webp')
+    await expect.poll(()=>entry.locator('img').evaluate((img:HTMLImageElement)=>img.naturalWidth)).toBe(800)
     await entry.getByRole('button',{name:/Visa recept för/}).click()
     const dialog=page.getByRole('dialog')
-    await expect(dialog.locator('img')).toHaveAttribute('src','./food/sausage.webp')
+    await expect(dialog.locator('img')).toHaveAttribute('src','./food/IMG-041.webp')
     await dialog.getByRole('button',{name:'Stäng',exact:true}).click()
   }
   await page.evaluate(start=>{
@@ -45,16 +49,16 @@ test('extern och intern rätt delar lokal bild i omröstning och recept',async({
   },nextPlanningWeek())
   await page.reload()
   const menu=page.locator('.meal-card')
-  await expect(menu.locator('img')).toHaveAttribute('src','./food/sausage.webp')
+  await expect(menu.locator('img')).toHaveAttribute('src','./food/IMG-041.webp')
   await menu.getByRole('button',{name:/Visa recept/}).click()
-  await expect(page.getByRole('dialog').locator('img')).toHaveAttribute('src','./food/sausage.webp')
+  await expect(page.getByRole('dialog').locator('img')).toHaveAttribute('src','./food/IMG-041.webp')
   expect(outside).toEqual([])
 })
 
 test.describe('bildfel före cache',()=>{
   test.use({serviceWorkers:'block'})
   for(const status of [404,200]) test(`bildfel ${status} ersätts med neutral illustration`,async({page})=>{
-    await page.route('**/food/sausage.webp',route=>route.fulfill({status,contentType:'image/webp',body:'ogiltig bild'}))
+    await page.route('**/food/IMG-041.webp',route=>route.fulfill({status,contentType:'image/webp',body:'ogiltig bild'}))
     await seedPhotoWeek(page)
     const photo=page.locator('.voting-recipes .food-photo').first()
     await expect(photo.locator('img')).toHaveAttribute('src',/^data:image\/svg\+xml,/)
@@ -74,20 +78,27 @@ test('service worker förladdar neutral bild, cachar visade motiv och ger neutra
   // Reload after activation so image requests are controlled by the worker.
   await page.reload()
   const photo=page.locator('.voting-recipes img').first()
-  await expect.poll(()=>photo.evaluate((img:HTMLImageElement)=>img.naturalWidth)).toBe(344)
+  await expect.poll(()=>photo.evaluate((img:HTMLImageElement)=>img.naturalWidth)).toBe(800)
   const cachedFoods=()=>page.evaluate(async()=>(await Promise.all((await caches.keys()).map(async key=>
     (await (await caches.open(key)).keys()).map(({url})=>new URL(url).pathname)))).flat())
   await expect.poll(cachedFoods).toEqual(expect.arrayContaining([
-    new URL('./food/sausage.webp',preview).pathname,
+    new URL('./food/IMG-041.webp',preview).pathname,
     new URL('./food/neutral.svg',preview).pathname,
   ]))
-  expect((await cachedFoods()).some(key=>key.endsWith('/food/casserole.webp'))).toBe(false)
+  expect((await cachedFoods()).filter(key=>/\/food\//.test(key)).sort()).toEqual([
+    new URL('./food/IMG-041.webp',preview).pathname,
+    new URL('./food/neutral.svg',preview).pathname,
+  ])
   await context.setOffline(true)
-  const widths=await page.evaluate(async()=>Promise.all(['sausage.webp','casserole.webp'].map(async file=>{
+  const decoded=await page.evaluate(async()=>Promise.all(['IMG-041.webp','casserole.webp'].map(async file=>{
     const image=new Image()
     image.src='./food/'+file
     await image.decode()
-    return image.naturalWidth
+    const response=await fetch(image.src)
+    return {width:image.naturalWidth,height:image.naturalHeight,type:response.headers.get('content-type')}
   })))
-  expect(widths).toEqual([344,800])
+  expect(decoded).toEqual([
+    {width:800,height:600,type:'image/webp'},
+    {width:800,height:600,type:'image/svg+xml'},
+  ])
 })

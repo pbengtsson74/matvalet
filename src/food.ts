@@ -13,21 +13,21 @@ const byGroup = new Map(dishImages.map(entry=>[entry.group,entry]))
 const byAlias = new Map(dishImages.flatMap(entry=>entry.aliases.map(alias=>[imageName(alias),entry.group] as const)))
 
 function imageGroup(recipe:ImageRecipe) {
-  if(recipe.dishGroup) return recipe.dishGroup
   const titles = [recipe.name,recipe.name.replace(/^[\p{L}.-]+(?:\s+[\p{L}.-]+){0,2}\s*:\s*/u,''),
     recipe.name.replace(/^[\p{L}.-]+(?:\s+[\p{L}.-]+){0,2}s\s+/iu,'')]
   for(const name of titles) {
-    const group = dishGroupOf({name})??byAlias.get(imageName(name))
+    const group = byAlias.get(imageName(name))??dishGroupOf({name})
     if(group) return group
   }
 }
 
 const proteinSignals:Record<string,RegExp> = {
-  kyckling:/\bkyckling/iu,
+  kyckling:/\b(?:kyckling|höns)/iu,
+  annat:/\b(?:kalkon|anka|lamm|fårkött|viltkött|renkött|älgkött|kanin|sardell|surimi)/iu,
   fläsk:/\b(?:fläsk|falukorv|bacon|skinka|karré)/iu,
   nöt:/\b(?:nötfärs|nötkött|högrev|lövbiff|entrecôte|oxfilé)/iu,
-  fisk:/\b(?:fisk|lax|torsk|sej|tonfisk|ansjovis|makrill)/iu,
-  skaldjur:/\b(?:räk|krabb|hummer|mussl|kräft)/iu,
+  fisk:/\b(?:fisk|lax|torsk|sej|tonfisk|ansjovis|makrill|sill|rödspätta|gös|röding|kolja|öring|sardiner)/iu,
+  skaldjur:/\b(?:räk|krabb|hummer|mussl|kräft|ostron|bläckfisk|scampi)/iu,
 }
 
 function compatible(recipe:ImageRecipe, rule:ImageCompatibility) {
@@ -37,13 +37,18 @@ function compatible(recipe:ImageRecipe, rule:ImageCompatibility) {
     (category==='vegetariskt'&&ingredient.group==='Kött och chark') ||
     Object.entries(proteinSignals).some(([protein,signal])=>protein!==category&&signal.test(ingredient.name))
   )) return false
-  return rule.ingredients.every(pattern=>recipe.ingredients.some(ingredient=>pattern.test(ingredient.name)))
+  return rule.ingredients.every(pattern=>recipe.ingredients.some(ingredient=>pattern.test(canonical(ingredient.name))))
 }
 
 export function matchFoodImage(recipe:ImageRecipe):FoodMatch {
-  const group=imageGroup(recipe)
+  const group=recipe.dishGroup ?? imageGroup(recipe)
   const exact=group&&byGroup.get(group)
   if(exact&&compatible(recipe,exact.match)) return {src:'./food/'+exact.file,level:'exact'}
+  if (!exact && recipe.dishGroup) {
+    const alias=imageGroup(recipe)
+    const named=alias&&byGroup.get(alias)
+    if(named&&compatible(recipe,named.match)) return {src:'./food/'+named.file,level:'exact'}
+  }
   const related=group&&dishImages.find(entry=>entry.related?.includes(group)&&compatible(recipe,entry.match))
   if(related) return {src:'./food/'+related.file,level:'related'}
   const category=categoryImages.find(entry=>entry.match&&compatible(recipe,entry.match))
