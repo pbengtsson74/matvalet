@@ -102,3 +102,38 @@ test('Mjuk salvia har AA-kontrast och externa källor syns i röstning och recep
     await checkContrast('.nav-link.active')
   }
 })
+
+for(const [width,height] of [[390,844],[1366,768]]) for(const colorScheme of ['light','dark'] as const) {
+  test(`vänteläge och direkt fastställande vid ${width} × ${height} i ${colorScheme}`,async({page})=>{
+    await page.setViewportSize({width,height})
+    await page.emulateMedia({colorScheme})
+    await page.goto(new URL('#vote',preview).href)
+    for(const day of ['Måndag','Tisdag','Onsdag','Torsdag']){
+      await page.getByRole('button',{name:day,exact:true}).click()
+      await page.getByRole('button',{name:/^Välj /}).first().click()
+    }
+    await page.getByRole('button',{name:'Bekräfta val',exact:true}).click()
+    await page.getByRole('dialog').getByRole('button',{name:'Bekräfta',exact:true}).click()
+    await expect(page.getByRole('heading',{name:'Dina val är bekräftade'})).toBeVisible()
+    await expect(page.getByText('Inväntar den andra familjemedlemmens val.',{exact:true})).toBeVisible()
+    await expect(page.locator('.voting-recipes article')).toHaveCount(2)
+    const review=page.getByRole('button',{name:'Granska mina val',exact:true})
+    const close=page.getByRole('button',{name:'Fastställ veckomeny',exact:true})
+    await expect(review).toHaveClass('secondary')
+    await expect(close).toHaveClass('primary')
+    const bottom=width<671?(await page.getByRole('navigation').boundingBox())!.y:height
+    for(const button of [review,close]){
+      const box=(await button.boundingBox())!
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      expect(box.y+box.height).toBeLessThanOrEqual(bottom)
+    }
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await close.click()
+    const dialog=page.getByRole('dialog',{name:'Fastställ veckomeny?',exact:true})
+    await expect(dialog).toBeInViewport()
+    await dialog.getByRole('button',{name:'Avbryt',exact:true}).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('4 av 4 dagar valda')).toBeVisible()
+    await expect(close).toBeVisible()
+  })
+}

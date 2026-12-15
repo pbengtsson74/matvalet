@@ -231,6 +231,7 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onWeek}: {state:Sna
   const preferred=state.votes[day]
   const canConfirm=all&&votingDays.length>0&&!done
   const canClose=state.status==='open'&&state.admin&&state.members.length===2&&all&&votingDays.length>0&&state.members.some(m=>m.id!==state.me&&!m.done)
+  const waitingForMember=done&&canClose
   const externalSources=[...new Map(state.proposals.flatMap(({recipe})=>recipe.external?[[recipe.external.source.url,recipe.external.source.name] as const]:[]))]
   const reserve=state.source==='reserve'&&!state.proposals.some(p=>p.recipe.externalUnavailable)
   return <section className="week-content">
@@ -242,7 +243,8 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onWeek}: {state:Sna
       {(state.canGenerate??(state.canPlan??canPlan(state.start)))&&<button className="primary" disabled={busy} onClick={onGenerate}>Generera matförslag <ArrowRight size={17}/></button>}
     </Empty>
     : <>
-      {done&&<div className="vote-saved"><h2>Dina val är sparade</h2><span> · Du kan ändra dem tills matsedeln fastställs.</span>
+      {done&&<div className="vote-saved"><h2>{waitingForMember?'Dina val är bekräftade':'Dina val är sparade'}</h2>
+        {waitingForMember?<p>Inväntar den andra familjemedlemmens val.</p>:<span> · Du kan ändra dem tills matsedeln fastställs.</span>}
         {demo&&state.admin&&(!isPreview||previewHome()?.guest?.id==='guest')&&<button className="text-button" disabled={busy} onClick={async()=>{if(await run('demoGuest')) onMenu()}}>Prova familjemedlemmens röst</button>}
       </div>}
       <div className="step-grid" aria-label="Veckodagar">
@@ -276,10 +278,15 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onWeek}: {state:Sna
         <progress value={completed} max={votingDays.length} aria-label="Valda matdagar"/>
       </section>
       <div className="vote-actions">
-        <button className="secondary" disabled={currentStep===0||busy} onClick={()=>setStep(currentStep-1)}><ChevronLeft size={17}/> Föregående</button>
-        {canConfirm||canClose
-          ? <button className="primary" disabled={busy} onClick={()=>setConfirming(true)}>{done?'Granska val':'Bekräfta val'} <Check size={18}/></button>
-          : currentStep<votingDays.length-1&&!done&&<button className="primary" disabled={!preferred||busy} onClick={()=>setStep(currentStep+1)}>Nästa dag <ArrowRight size={18}/></button>}
+        {waitingForMember ? <>
+          <button className="secondary" disabled={busy} onClick={()=>setConfirming(true)}>Granska mina val</button>
+          <button className="primary" disabled={busy} onClick={()=>setClosing(true)}>Fastställ veckomeny</button>
+        </> : <>
+          <button className="secondary" disabled={currentStep===0||busy} onClick={()=>setStep(currentStep-1)}><ChevronLeft size={17}/> Föregående</button>
+          {canConfirm
+            ? <button className="primary" disabled={busy} onClick={()=>setConfirming(true)}>Bekräfta val <Check size={18}/></button>
+            : currentStep<votingDays.length-1&&!done&&<button className="primary" disabled={!preferred||busy} onClick={()=>setStep(currentStep+1)}>Nästa dag <ArrowRight size={18}/></button>}
+        </>}
       </div>
     </>}
     {state.proposals.length>0&&<div className="vote-info">
@@ -295,16 +302,16 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onWeek}: {state:Sna
       </details>
     </div>}
     {state.status==='open'&&state.error&&<p role="status">{state.error}</p>}
-    {closing&&<Modal title="Fastställ med mina val" close={()=>setClosing(false)}>
-      <h2>Fastställ med dina val?</h2><p>Matsedeln och handlingslistan skapas från dina val. Den andra medlemmens röster påverkar inte resultatet.</p>
+    {closing&&<Modal title="Fastställ veckomeny?" close={()=>setClosing(false)}>
+      <h2>Fastställ veckomeny?</h2><p>Veckans matsedel fastställs utifrån dina val utan att invänta den andra familjemedlemmen. Handlingslistan skapas automatiskt.</p>
       <div className="dialog-actions"><button className="secondary" onClick={()=>setClosing(false)}>Avbryt</button>
-        <button className="primary" disabled={busy||!canClose} onClick={async()=>{if(await run('close',{confirmed:true})){setClosing(false);onMenu()}}}>Fastställ matsedel</button></div>
+        <button className="primary" disabled={busy||!canClose} onClick={async()=>{if(await run('close',{confirmed:true})){setClosing(false);onMenu()}}}>Fastställ veckomeny</button></div>
     </Modal>}
-    {confirming&&(canConfirm||canClose)&&<Modal title="Bekräfta dina val" close={()=>setConfirming(false)}><h2>Bekräfta dina val</h2><p>{done?'Dina val är sparade.':state.members.length===1?'Matsedeln fastställs direkt när du bekräftar.':'Dina val låses när båda har bekräftat.'}</p>
+    {confirming&&(canConfirm||canClose)&&<Modal title={done?'Granska mina val':'Bekräfta dina val'} close={()=>setConfirming(false)}><h2>{done?'Granska mina val':'Bekräfta dina val'}</h2><p>{done?'Dina val är bekräftade.':state.members.length===1?'Matsedeln fastställs direkt när du bekräftar.':'Dina val låses när båda har bekräftat.'}</p>
       <ul className="summary-list">{votingDays.map(d=><li key={d}><strong>{days[d]}</strong> {state.proposals.find(p=>p.id===state.votes[d])?.recipe.name}</li>)}</ul>
       <div className="dialog-actions">
         <button className="secondary" onClick={()=>setConfirming(false)}>Tillbaka</button>
-        {canClose&&<button className="secondary" disabled={busy} onClick={()=>{setConfirming(false);setClosing(true)}}>Fastställ med mina val</button>}
+        {canClose&&!done&&<button className="secondary" disabled={busy} onClick={()=>{setConfirming(false);setClosing(true)}}>Fastställ veckomeny</button>}
         {canConfirm&&<button className="primary" disabled={busy} onClick={async()=>{if(await run('confirm'))setConfirming(false)}}>Bekräfta <Check size={17}/></button>}
       </div>
     </Modal>}

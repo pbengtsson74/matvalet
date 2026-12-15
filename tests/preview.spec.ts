@@ -59,7 +59,7 @@ test('isolerad förhandsvisning visar rätt vecka, pauser, ursprunglig röst och
     if(n<3) await page.getByRole('button',{name:'Nästa dag'}).click()
   }
   await confirm(page)
-  await title(page,'Dina val är sparade').waitFor()
+  await title(page,'Dina val är bekräftade').waitFor()
   await page.getByRole('button',{name:'Måndag',exact:true}).click()
   const own=(await options(page).nth(1).getAttribute('aria-label'))!.replace(/^Välj /,'')
   await options(page).nth(1).click()
