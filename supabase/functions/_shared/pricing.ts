@@ -1,4 +1,4 @@
-import { canonical, type Ingredient, type Recipe } from './domain.ts'
+import { canonical, type Ingredient, type Meal, type Proposal, type Recipe } from './domain.ts'
 
 type Unit = 'kg'|'l'|'st'
 export interface PricePoint { unit: Unit; sek: number; fetched: string; samples: number; area: 'local'|'national'; confirmed?: string }
@@ -132,4 +132,17 @@ export function recipeCost(recipe:Recipe, portions:number) {
 
 export function priceIsStale(date:string, now=Date.now()) {
   return now-Date.parse(date)>8*86400000
+}
+
+export function mealEstimate(meals:Meal[],proposals:Proposal[]) {
+  let total=0
+  let known=0
+  for(const meal of meals) {
+    if(meal.customName) continue
+    const recipe=proposals.find(p=>p.id===meal.proposal)?.recipe
+    if(!recipe) continue
+    total+=recipeCost(recipe,meal.portions)
+    known++
+  }
+  return {total,known,count:meals.length}
 }

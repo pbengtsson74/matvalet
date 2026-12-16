@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Bell } from 'lucide-react'
 import { demo, supabase, type Snapshot } from './api'
-import { dateAt, days } from '../supabase/functions/_shared/domain.ts'
+import { days } from '../supabase/functions/_shared/domain.ts'
 import { defaultSchedule, nextPlanningWeek, noticeLabels, noticeMessage, notices, slots, type Notice, type Schedule, type Slot } from '../supabase/functions/_shared/schedule.ts'
 import { previewIsAdmin } from './households-preview'
 import { isPreview, previewViewer, scheduleKey } from './runtime'
@@ -9,10 +9,6 @@ import { isPreview, previewViewer, scheduleKey } from './runtime'
 type Config = {schedule:Schedule;kinds:Notice[];endpoints:string[]}
 const key=scheduleKey
 const defaults=():Config=>({schedule:defaultSchedule,kinds:[...notices],endpoints:[]})
-export function canPlan(start:string) {
-  const next=nextPlanningWeek()
-  return start>=dateAt(next,-7).toISOString().slice(0,10)&&start<=dateAt(next,721).toISOString().slice(0,10)
-}
 async function configure(input:Record<string,unknown>={}):Promise<Config> {
   if(!supabase) {
     if(isPreview&&input.config!==undefined&&!previewIsAdmin()) throw new Error('Bara administratören kan ändra hushållets schema.')
@@ -100,19 +96,18 @@ export function Notifications({state,notice,onWeek}:{state:Snapshot;notice:(valu
     const recipients=eligible?state.members.filter(member=>ready||!member.done).map(member=>member.name):[]
     setSimulation({...noticeMessage(kind,remaining,ready),recipients})
   }
-  const labels:Record<Slot,string>={generate:'Automatisk receptgenerering',tuesday:noticeLabels.tuesday,wednesday:noticeLabels.wednesday,shopping:noticeLabels.shopping}
-  return <section id="notifications-panel" className="settings-card panel">
-    <h2><Bell size={23}/> Notiser och planering</h2>
-    <p>Hushållets tider följer svensk tid. Notiser väljs per person och aktiveras på varje enhet.</p>
+  const labels:Record<Slot,string>={generate:'Utskick om nya matförslag',tuesday:noticeLabels.tuesday,wednesday:noticeLabels.wednesday,shopping:noticeLabels.shopping}
+  return <details id="notifications-panel" className="settings-card panel"><summary><Bell size={23}/> Notiser och planering</summary>
+    <p>Matförslag skapas manuellt. Tiderna för notiser följer svensk tid. Notiser väljs per person och aktiveras på varje enhet.</p>
     {!state.admin&&<dl>{slots.map(kind=>{
       const slot=config.schedule[kind]
-      return <div key={kind} className="shared-planning-row"><dt>{labels[kind]}</dt><dd>{slot.enabled?days[slot.day]+' '+slot.time:'Av'}</dd></div>
+      return <div key={kind} className="shared-planning-row"><dt>{labels[kind]}</dt><dd>{(kind==='generate'||slot.enabled)?days[slot.day]+' '+slot.time:'Av'}</dd></div>
     })}<div className="shared-planning-row"><dt>Notis när matsedeln blir färdig</dt><dd>{config.schedule.ready?'På':'Av'}</dd></div></dl>}
     <form onSubmit={event=>{event.preventDefault();void perform(async()=>{setConfig(await configure({...state.admin&&scheduleChanged?{config:config.schedule}:{},kinds:config.kinds}));setScheduleChanged(false);notice('Planering och notisval sparades.')})}}>
       {state.admin&&slots.map(kind=>{
         const slot=config.schedule[kind]
         return <fieldset key={kind}><legend>{labels[kind]}</legend>
-          <label className="check-label"><input type="checkbox" checked={slot.enabled} onChange={e=>patch(kind,{...slot,enabled:e.target.checked})}/> Aktiverad</label>
+          {kind!=='generate'&&<label className="check-label"><input type="checkbox" checked={slot.enabled} onChange={e=>patch(kind,{...slot,enabled:e.target.checked})}/> Aktiverad</label>}
           <div className="fields-grid"><label>Dag<select value={slot.day} onChange={e=>patch(kind,{...slot,day:+e.target.value})}>{days.map((day,index)=><option key={day} value={index}>{day}</option>)}</select></label>
           <label>Tid<input type="time" required value={slot.time} onChange={e=>patch(kind,{...slot,time:e.target.value})}/></label></div>
         </fieldset>
@@ -134,5 +129,5 @@ export function Notifications({state,notice,onWeek}:{state:Snapshot;notice:(valu
       </div>
       {simulation&&<div className="pause-note" role="status"><div><strong>{simulation.title}</strong><p>{simulation.body}</p><p>{simulation.recipients.length?'Mottagare: '+simulation.recipients.join(', '):'Inget utskick för den här veckan.'}</p></div></div>}
     </>}
-  </section>
+  </details>
 }

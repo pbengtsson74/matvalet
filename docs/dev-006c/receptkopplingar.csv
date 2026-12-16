@@ -1,0 +1,76 @@
+﻿ID;Motiv;Receptgrupp;Fil;SHA256
+IMG-001;Krämig citronkyckling;kyckling-i-citronsas;food/IMG-001.webp;b3dd66b94076f471d21cee542264959718eb3422bef66c91a9aa7e5296042a1d
+IMG-003;Kycklingplåt med rostad potatis;kyckling-med-rostade-rotfrukter;food/IMG-003.webp;b38db37efa8da4f492a82d9dfcad10923cf78393e6d7d30aa4ec67fe8a8a9e83
+IMG-004;Kycklingfajitas med paprika;kyckling-fajitas;food/IMG-004.webp;f2567791a8fd1595bba1a2a33bda647ea341efd0310f04c4b5583da21e7fd3e5
+IMG-005;Kycklinggryta med svartpeppar och äpple;kyckling-peppargryta;food/IMG-005.webp;d6fdd8c686428e14bfb021ccfad06ffcf5b14965d9d8a5eb86cfceb771c6b55f
+IMG-006;Jordnötskyckling med gurka och ris;kyckling-sate;food/IMG-006.webp;f59ff06d00ee34b51bbc034d4a91957cb83934fd1388fd8bf180bbbfe6ec7b7c
+IMG-007;Kycklingschnitzel med ärtor och potatis;kyckling-schnitzel;food/IMG-007.webp;7b745bacf5fbbd123358f5e127618527f3b357d30a61550d96a38e8738f90a07
+IMG-008;Röd kycklingcurry med blomkål;kyckling-kokoscurry;food/IMG-008.webp;27062c78f1253d8117a1f4a61dbce15958a636b334321819093da43d7ab88d11
+IMG-009;Kryddiga kycklingbiffar med rostade rotfrukter;kyckling-merguez;food/IMG-009.webp;13810c153e6a4b09c3092ad6b4bb8cc851b28bfd8b887a2be3c39effc281d637
+IMG-010;Kyckling adobo med ris;kyckling-adobo;food/IMG-010.webp;fd212d2b945880dcc55ad711e2302f618f2efaefda1681caecd6d950a576461d
+IMG-011;Jambalaya med kyckling och paprika;kyckling-jambalaya;food/IMG-011.webp;57ddb2541890114fed16644f65a7d81ce946bea2c8600448c48a02377a1b1ce5
+IMG-012;Ungersk paprikakyckling med kokt potatis;kyckling-paprikash;food/IMG-012.webp;eb040d01ec7bed823507df38eb1da382affcfba176d19bacdf7e746a7f21285a
+IMG-013;Ingefärsnudlar med kyckling och vitkål;kyckling-ingefara-nudlar;food/IMG-013.webp;c9415f5b4f73c934cf7d557560cea8140b9b0b04df3cd9c96b8137f0946ec696
+IMG-014;Kycklingspett med citronpotatissallad;grekisk-kyckling-med-potatissallad;food/IMG-014.webp;337e9264ea5ed102caec8df53a76f4b344b2c69a0088651c85f68992e1c09137
+IMG-015;Kycklingwok med mango och ris;kyckling-mango-curry;food/IMG-015.webp;ba8a1624d717b4d602db9cb58ae3302096a09b78236e34595df0496887aecaef
+IMG-016;Kycklingkebab med klyftpotatis och yoghurtsås;kyckling-kebabbowl;food/IMG-016.webp;fed98d5099a8fb349662b25199794c5cb5b8c912b59c41dde38abb93c750f112
+IMG-017;Broccoli- och kycklinggratäng med ris;kyckling-broccoli-gratang-ris;food/IMG-017.webp;bfb760ba5b61af7e406b46b4e8faa757ec2c23a32f0e575e22bb08a76d92ab9d
+IMG-018;Kycklingpasta med sparris och parmesan;kyckling-sparris-pasta;food/IMG-018.webp;5784b3b91daa489f65abd1c784e3c3a0530fb4d9c94afb33d8e248178765c6b4
+IMG-019;Honungs- och senapskyckling med rotfrukter;kyckling-honung-senap;food/IMG-019.webp;7a6900ba480fae6723ec1996e928bb40068cc7eb246f9ae7cc40f1fa162386a0
+IMG-022;Köttbullar med brunsås och kokt potatis;kottbullar-brunsas;food/IMG-022.webp;ccf4af3994e318d4a97041d09bbecc1f9c0fbc7ee75ff06d444f791cb02f31cf
+IMG-025;Tacopanna med nötfärs;tacos-med-notfars;food/IMG-025.webp;c849f0540a16d228b2fcb60d9086afcd91383c73d60963ddab1aa1b35d5f568b
+IMG-026;Köttfärspaj med potatistäcke;shepherd-kottfarspaj;food/IMG-026.webp;7446ddcba5614af2b242c58f6e158615cd0f227d2672303f87219f781aa6aded
+IMG-027;Moussaka med aubergine och nötfärs;moussaka-aubergine;food/IMG-027.webp;5024b750f3346490ab47884f29defe9d47d0c10fb89b8dd19a4341d16d5b731d
+IMG-028;Snabb gulaschsoppa med nötfärs;kottfars-paprikagulasch;food/IMG-028.webp;84277f74b777c39e2de684ccf5fb96add386e478a7021a24c456e0f5b2fd862b
+IMG-029;Lövbiffstroganoff med champinjoner;lovbiff-svampgryta;food/IMG-029.webp;ba2ac7b798c1c481f9130ad5ba541305dab7a5c61c5742eef767ba06186b3a8b
+IMG-030;Nötfärskofta med bulgur och örtyoghurt;notfars-kofta;food/IMG-030.webp;face73756136bf282d643a0b73d0dc9861c9d0faedb21891b75f2a5d3c88a3cd
+IMG-031;Lasagne med nötfärs och spenat;lasagne-spenat;food/IMG-031.webp;3630bc130501160d9d9f0904e545d0aca03cc1b7c2e8b767ab0e7e74fc6584ca
+IMG-032;Hemgjorda hamburgare med potatisklyftor;hamburgare-potatis;food/IMG-032.webp;a626a179abd53a729d2b862b0c1d44d5ddc8046de8070a44303868d49c3fac64
+IMG-033;Koreanskinspirerad nötfärsbowl med morot;notfars-koreansk-risbowl;food/IMG-033.webp;aedd0e5b7045cd6494bcb23867d77bd2d049d0398761029fd0b0b4b6bec28dac
+IMG-034;Lövbiff med broccoli och svartpeppar;biff-broccoli-svartpeppar;food/IMG-034.webp;2aa7922130aaf588bba1d545f1c2d3c1367c6a511f9d5d9fb8ad6271d9324809
+IMG-035;Köttfärslimpa med rotmos;kottfarslimpa-rotmos;food/IMG-035.webp;de9cf751f705f03ae854e87ab8d2825af961dbf6fbfd1bc53834efbdb0cafd3c
+IMG-036;Kåldolmar med risfärs och kokt potatis;kottfarsknyten-kal;food/IMG-036.webp;0526744bf5b3c33fa7e601178fd5666a11a50755974f5119041afb1afb749261
+IMG-037;Kålpudding med nötfärs och äpple;kalpudding-not;food/IMG-037.webp;aec4523f4fdb2518565d78d0e98b43205cd11c1a6cad474f9ee5ce311a6d5f30
+IMG-038;Gratinerade crêpes med färs och svamp;kottfars-crepes;food/IMG-038.webp;dc121dfb4b6683cf92a5e451574016acfc6a715457cf7cdade526163465d0025
+IMG-039;Tacogratäng med potatistärningar;nottaco-gratang;food/IMG-039.webp;264da4a530215c9e076a58311fad2481b7bc449aab78355c5111cdd826af0503
+IMG-040;Lövbiff med nudlar och svamp;lovbiff-sobanudlar;food/IMG-040.webp;057d9407fbfa215e16b10ab6fd7f58ef65b8275fc094bfe24d7288256af1c422
+IMG-041;Korvstroganoff med ris;korvstroganoff;food/IMG-041.webp;56c8d42cd940c5262d700afce059de7974c7903addd7dca67b4934c7c95464f1
+IMG-042;Korvpanna med äpple och curry;falukorv-appel-curry;food/IMG-042.webp;a06a9ae14dbc587585f7969780d164ad06bedd55a7022c0372e8b7c9bf2d807b
+IMG-043;Fläskfärsnudlar med morot och soja;flaskfars-hoisin-nudlar;food/IMG-043.webp;c92b263f27a69f52852c69b19e542bbad9eee08311bda558d1ec1febfb7d3c3e
+IMG-044;Fläskkotlett med äpple och löksky;flaskkotlett-appelsky;food/IMG-044.webp;a08f9734d354e9fd1dfbba37a027ecf553037310690473e03a469407bbba301a
+IMG-045;Fläskfilé med senapssås och ärtor;flaskfile-senap;food/IMG-045.webp;f8eff562819dd3c48624275d4cc4bd19a399adbdf3789c2602fece675943f687
+IMG-046;Pankopanerad fläskkotlett med kålsallad;flask-katsu;food/IMG-046.webp;09b2c6efc4b7a0ce6c4fee58494278332d5d50195b3ee83d66b4e753ce9e6a94
+IMG-047;Fläskstrimlor i teriyakisås;flask-teriyaki;food/IMG-047.webp;8af5eb2cd6649a1942526ece48dbe45bd434dcde421de34645e2efb240bcf632
+IMG-048;Potatis- och skinkgratäng med purjolök;skinkgratinerad-potatis;food/IMG-048.webp;887dfdaa56f0c4ed9dcbbf2f00ba3ce41af164c0fd387b9ec49302ce954a7250
+IMG-049;Ugnspannkaka med bacon och morotssallad;ugnspannkaka-bacon;food/IMG-049.webp;f5b2d10655872c27f44fb21dbcd291f5e2e87f8e87172a8bbe0ae919b5b33791
+IMG-050;Sötsur fläskpanna med ananas;flask-sursot-panna;food/IMG-050.webp;f035cc52f35b27d718c90c04a928f78fbe5cc443619a45b1c026066fc94cfa9d
+IMG-051;Kotletter med svampsky och korngryn;flaskkotlett-skysvamp;food/IMG-051.webp;2d6e3238f0d9142339b11bde84749a8fd28775de8d8be95efb278140e3c0c501
+IMG-052;Ugnsfalukorv med tomat och hasselbackspotatis;hasselback-korv;food/IMG-052.webp;02dd263df0d20918c06866f73a429ee6a9f9f4007a0ebfedf00d36d92bb3e279
+IMG-053;Pasta med bacon, ägg och parmesan;bacon-pasta-agg;food/IMG-053.webp;6675bd70fab0e7ffd8b9f770c211b17516bbcb34728c896463ee00d4df31a169
+IMG-054;Raggmunk med bacon och äpple;raggmunk-bacon;food/IMG-054.webp;a901b9dcfdb1a767578ee30390f1acb238dacc8cede300585a945a183c451eab
+IMG-055;Skinkpaj med purjolök och timjan;skinkpaj-purjo;food/IMG-055.webp;7a77583a1e27321a7efc05b8df1ef03eb035374af24eb9fe2087a7151c7f2e61
+IMG-056;Tomatpasta med ugnsrostad paprika;pasta-med-rostad-paprika;food/IMG-056.webp;015ae3cca6854ab29f276bcea8e3877f4f1f92b3932ef0f5d5c4ca8f195ce2d8
+IMG-057;Svamppasta med spenat;kramig-svamppasta;food/IMG-057.webp;ad1b67abf3137bcb8c3adcb225e97800cff7245d05d0576cd7b78449a6ba0fdf
+IMG-058;Halloumi med citroncouscous;halloumi-med-couscous;food/IMG-058.webp;24a24e080cdd205488f657f56a69a8f714fbf88c1b5a7f438866d9960ea8bce5
+IMG-059;Ägg- och potatispanna;stekt-potatis-med-agg;food/IMG-059.webp;7f948076b527e3810188989eb0a309e181f63aa79770d72ecc2daafba8c6413a
+IMG-060;Äggstekt ris med ärtor;aggstekt-ris;food/IMG-060.webp;b4935035c6d7e4cd8ff9841d31b5d79a0de8fc0b2df45be3eb99ff42296de324
+IMG-061;Morotssoppa med frasigt bröd;morotssoppa;food/IMG-061.webp;94ad1181e421364c217b83b7dbb83328064a6261b6e2d6b6e1218b2f709ff784
+IMG-062;Makaroner i ostsås med rostade ärtor;mac-cheese;food/IMG-062.webp;bed3af5d430dace174ca916b277813a54abd4131f9f4b3f49c8b92a322c9e93b
+IMG-063;Bulgur med rostad aubergine och fetaost;aubergine-feta;food/IMG-063.webp;782c6699df2e7531d1ece263c5389ceae1f035db07dbd9a4dd44ea1abcffc12f
+IMG-064;Spansk potatistortilla med tomat;potatis-tortilla;food/IMG-064.webp;c3074d610bc3561fef3ed7f97f32e27d2f304036b0e585e465da0fd9886c2ea4
+IMG-065;Rödbetsbiffar med havre och potatis;rodbetsbiffar-havre;food/IMG-065.webp;8f134bbda0de34cfc3d32f6962c5915bec80e655306163128a04547fcb21a12b
+IMG-066;Potatis- och purjolökssoppa med rostade frön;potatis-purjolokssoppa;food/IMG-066.webp;485407a98677b0053133cf4f6a8d0efa4eb82176df59189561c0ad05c493ff27
+IMG-067;Broccolisoppa med potatis och ost;broccolisoppa-ost;food/IMG-067.webp;cfaba37a778633b87dbfbfcf94903797aa2bcceed7597cc71d427cf7f66c627a
+IMG-068;Bakpotatis med krämig svampröra;bakpotatis-svamp;food/IMG-068.webp;2ed310b02ef417eb4008e11b33013469e59870a0f815116bf33ca8ed94f12944
+IMG-069;Spenat- och fetapaj;spenat-feta-paj;food/IMG-069.webp;ec2813913060a947aef5487b6806e909b991afef3309039dd342d3198e851afc
+IMG-070;Plåtpizza med paprika och mozzarella;ungspizza-gronsaker;food/IMG-070.webp;7fff8ee388258b87c7e9b700559be37e57fafc809089949bd0589ecee7d23336
+IMG-071;Citronlax med krispig broccoli;ugnsbakad-citronlax;food/IMG-071.webp;da9a418371c97987ec62b42baf30eced5af3d094d740cc0589a4385493320605
+IMG-072;Stekt torsk med brynt smör och rödbetor;torsk-smorsky-rodbetor;food/IMG-072.webp;9054582d4fece2b7a8cb426b084cec10e39cc2330101fcfde85f8fcaaa4f9651
+IMG-073;Tomatbakad torsk med oliver;torsk-tomat-oliver;food/IMG-073.webp;5ba2794e8b1a2e4f6570a2c7ed537e9f0aa8d4fae5d940bf7747faf391285561
+IMG-074;Sejgratäng med dill och potatismos;fiskgratang-dill;food/IMG-074.webp;e9aef81e3d6980078dcc82007b880d32e0bafb7eb05fd4019efad1040551c2b6
+IMG-075;Ugnslax med teriyaki och ris;lax-teriyaki;food/IMG-075.webp;a696e3d7f89bdbab0cb76d148b02e28dd23257bab4476a4f4faefdabf83c8d5b
+IMG-076;Fisksnitslar i tacos med kålsallad;torsk-fisktacos;food/IMG-076.webp;c952a865a5437f7d87d575b0ec1ce35e8d80739f0fe62791af3901ff9fa062ce
+IMG-077;Fisksoppa med torsk, potatis och dill;torsk-fisksoppa;food/IMG-077.webp;3a4a0e52a5829d0e47bb704ba620e6c044c350cc26adbbdf85e6904a384c9cd2
+IMG-078;Laxbiffar med potatis och örtsås;lax-potatis-biffar;food/IMG-078.webp;631908ca904d07e08ea44eb27e812f49970c28f237238895417262518a5004d9
+IMG-079;Citronrisotto med räkor och ärtor;rakrisotto;food/IMG-079.webp;188c9f02edc29d5fcbd2f6370fda3401260dacf721644d2d46bb74ca649188ca
+IMG-080;Räkor i kokos- och limecurry;rakcurry-kokos;food/IMG-080.webp;957361af7fcf4047c251849d8b1fa7966b08267871cd6f48e0477af0465d0711

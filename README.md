@@ -36,3 +36,13 @@ node scripts/check-secrets.mjs --dist
 ```
 
 Utan Supabase-variabler öppnas en lokal förhandsvisning med reservrecept och en simulerad andra familjemedlem. Data i förhandsvisningen sparas bara i den aktuella webbläsaren. Det verkliga familjeflödet använder Supabase. TypeScript, enhets- och integrationstester samt Playwright täcker programlogik, databasmigrationen och webbläsarflödet. Autentiseringens HTTP-del och externa AI-svar är mockade i automatiseringen. Kör [sluttestet](SLUTTEST.md) i det egna Free-projektet för att verifiera riktiga tjänster och telefoner.
+
+### DEV-001 · Kapacitet och manuell planering
+
+Matvalet har plats för fyra aktiva hushåll och åtta aktiva medlemmar, med två medlemmar per hushåll. Upp till femton hushåll kan lagras, inklusive inaktiva. Migration `supabase/staged/202612110014_dev001.sql` körs efter 001–013. Den ersätter serverkontroller och bevarar befintliga hushåll, medlemskap, inbjudningar och historik. Om en installation redan ligger över en ny gräns behåller hushållen sin åtkomst. Åtgärder som ökar den berörda kapaciteten spärras vid gränsen.
+
+Administratören skapar matförslag i veckovyn. Schemalagda anrop behandlar fortfarande pushnotiser, inklusive notisen om nya matförslag när de finns. Befintliga tider och notisval bevaras.
+
+### DEV-002 · Receptkällor
+
+Matvalet använder ReceptAPI med den interna katalogen som reserv när ReceptAPI är verifierat och aktiverat. Den äldre Cloudflare-baserade receptgenereringen har tagits bort. Se [DEV-002](DEV-002.md) för villkor, migration 015, serverinställningar och återstående kontroller.

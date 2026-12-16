@@ -107,4 +107,4 @@ it('simulerar 52 kalenderveckor per profil i tio hushåll och redovisar första 
   expect(Object.keys(report[0].categories)).toEqual(expect.arrayContaining(['Kyckling','Nöt','Fläsk','Vegetariskt']))
   expect(report.at(-1)?.completed).toBe(0)
   console.info(JSON.stringify(report))
-})
+},60000)

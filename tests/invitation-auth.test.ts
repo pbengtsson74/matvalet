@@ -22,7 +22,7 @@ beforeAll(async () => {
   owner = await newUser(db, 'owner@example.test')
   await rpc(db, owner, 'create', { name: 'Ägare', family: 'Första hushållet' })
   const directory = new URL('../supabase/staged/', import.meta.url)
-  for (const filename of (await readdir(directory)).filter(name => /^2026121100(?:08|09|10|11|12|13)_/.test(name)).sort())
+  for (const filename of (await readdir(directory)).filter(name => /^2026121100(?:08|09|10|11|12|13|14)_/.test(name)).sort())
     await db.exec(await readFile(new URL(filename, directory), 'utf8'))
   await db.query('insert into public.mat_system_administrator(user_id) values($1)', [owner])
 }, 25000)
@@ -66,5 +66,18 @@ it('allows retry after rollback and gives a new household its own administrator'
   expect(await inspect(token)).toMatchObject({email,kind:'household'})
   const id=await enroll(email,token,'Nytt hushåll')
   expect((await db.query('select m.seat,f.name from public.members m join public.families f on f.id=m.family where m.user_id=$1',[id])).rows).toEqual([{seat:0,name:'Nytt hushåll'}])
+  expect(await inspect(token)).toBeNull()
+})
+
+it('blocks redemption at capacity and admits the same invitation after capacity is freed', async () => {
+  const email='test+capacity@example.test'
+  const {token}=await invite(email,'household')
+  const extra=(await db.query<{id:string}>("insert into public.families(name) values ('Fjärde hushållet') returning id")).rows[0].id
+  await expect(invite('test+beyond@example.test','household')).rejects.toThrow(/fyra hushåll/)
+  await expect(enroll(email,token)).rejects.toThrow(/fyra hushåll/)
+  expect((await db.query('select id from auth.users where email=$1',[email])).rows).toHaveLength(0)
+  expect(await inspect(token)).toMatchObject({email})
+  await db.query('update public.families set inactive_at=now() where id=$1',[extra])
+  await expect(enroll(email,token)).resolves.toEqual(expect.any(String))
   expect(await inspect(token)).toBeNull()
 })

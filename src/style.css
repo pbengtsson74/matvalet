@@ -165,16 +165,41 @@ svg {flex-shrink:0;vertical-align:middle}
 .history h2 svg,.settings-card h2 svg {color:var(--accent)}
 .history-row {display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;background:none;color:var(--ink);border:0;border-top:1px solid var(--line);text-align:left;font-size:14px}
 .history-row span:last-child {color:var(--subtle);display:flex;align-items:center;gap:7px;font-size:12px}
+.shop-title {flex-wrap:wrap}
 .shop-tools {margin-bottom:15px;flex-wrap:wrap}
 .shop-tools>div {display:flex;gap:8px}
 .shop-list {display:grid;gap:12px}
 .shop-group {padding:13px 15px}
 .shop-group h2 {font-size:15px;color:var(--accent-deep);margin:3px 0 8px}
-.shop-row {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;border-top:1px solid var(--line)}
-.shop-row label {flex:1}
+.shop-row {
+  --shop-gap:6px;
+  --shop-quantity:5rem;
+  --shop-chevron:16px;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 4.875rem calc(var(--shop-quantity) + var(--shop-gap) + var(--shop-chevron));
+  align-items:center;
+  gap:var(--shop-gap);
+  min-height:48px;
+  border-top:1px solid var(--line);
+}
+.shop-row .check-label {
+  display:grid;
+  grid-template-columns:24px minmax(0,1fr);
+  gap:var(--shop-gap);
+  min-width:0;
+  min-height:var(--touch);
+  overflow-wrap:anywhere;
+}
+.shop-row .check-label input {justify-self:center;margin:0}
 .shop-row small {display:block;color:var(--accent-deep);font-size:10px}
 .shop-row.complete label>span {color:var(--subtle);text-decoration:line-through}
-.shop-row .text-button {white-space:nowrap}
+.shop-row .shop-edit {
+  display:grid;
+  grid-template-columns:var(--shop-quantity) var(--shop-chevron);
+  gap:var(--shop-gap);
+  padding-inline:0;
+}
+.shop-amount {text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 form {display:grid;gap:12px}
 form > .primary {justify-self:start}
 label:not(.check-label) {display:grid;gap:5px;font-weight:650;font-size:13px}
@@ -441,10 +466,7 @@ dialog::backdrop {background:#14231cb0}
 .store-export-links a {text-decoration:none}
 .store-export-text {background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}
 
-.shop-row {gap:6px}
-.shop-row label {min-width:0;overflow-wrap:anywhere}
-.shop-row .shop-home {padding:4px 7px;gap:4px;font-size:12px;flex-shrink:0}
-.shop-row .text-button {padding-inline:3px}
+.shop-row .shop-home {padding:4px 7px;gap:4px;font-size:12px;justify-content:center}
 .shop-row.at-home .shop-home {background:var(--soft);color:var(--accent-deep);border-color:var(--accent)}
 .proposal-actions {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .proposal-actions button {min-height:44px}
@@ -605,3 +627,110 @@ body {font-size:15px}
 .managed-household {border:1px solid var(--line);border-radius:12px;padding:0 12px 10px}
 .managed-household summary {display:list-item;align-content:center;min-height:44px;cursor:pointer}
 .managed-household .people li {flex-wrap:wrap}
+
+/* Designkoncept 3 */
+:root {
+  --bg:#f2f4ee;
+  --surface:#fff;
+  --ink:#30473f;
+  --sidebar:#e4eae0;
+  --soft:#dce8cf;
+  --soft-alt:#e4eae0;
+  --selected:#eef4e8;
+  --accent:#52705e;
+  --accent-deep:#30473f;
+  --accent-ink:#fff;
+  --header:#30473f;
+  --status:#71936c;
+  --choice-ink:#30473f;
+  --choice-fill:#dce8cf;
+}
+:root[data-theme=dark] {
+  --bg:#303a35; --surface:#46534b; --ink:#f1f3ed;
+  --sidebar:#35473e; --header:#35473e; --soft:#505e55; --soft-alt:#505e55;
+  --accent:#dce8cf; --accent-deep:#f1f3ed; --accent-ink:#26352c;
+  --selected:#505e55; --muted:#e0e7dc; --subtle:#e0e7dc;
+  --line:#78897e; --control-line:#b0beb1; --status:#b9d1ae; --active-day:#688875; --active-day-ink:#111b14;
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme=light]) {
+    --bg:#303a35; --surface:#46534b; --ink:#f1f3ed;
+    --sidebar:#35473e; --header:#35473e; --soft:#505e55; --soft-alt:#505e55;
+    --accent:#dce8cf; --accent-deep:#f1f3ed; --accent-ink:#26352c;
+    --selected:#505e55; --muted:#e0e7dc; --subtle:#e0e7dc;
+    --line:#78897e; --control-line:#b0beb1; --status:#b9d1ae; --active-day:#688875; --active-day-ink:#111b14;
+  }
+}
+.topbar {background:var(--header);color:#e6eee2}
+.topbar .brand strong,.top-family,.top-end {color:#e6eee2}
+.topbar .demo-label {border-color:#71936c}
+.topbar .demo-label > span,.nav-indicator {background:var(--status)}
+.view-heading {font-size:clamp(26px,3vw,39px);line-height:1.12}
+.week-content .step-grid {grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.week-content .step {min-height:44px;background:var(--soft-alt);border-radius:11px}
+.week-content .step.current {background:var(--active-day,#52705e);border:0}
+.week-content .step.current .step-label {color:var(--active-day-ink,#fff)}
+.week-content .daily {margin-top:8px}
+.voting-recipes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.voting-recipes .recipe-card {min-width:0;display:grid;grid-template-rows:1fr auto;overflow:hidden}
+.voting-recipes .recipe-choice {min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:8px;min-height:0;position:relative}
+.voting-recipes .recipe-choice .food-photo {width:100%;height:clamp(72px,18dvh,168px);aspect-ratio:auto}
+.voting-recipes .food-photo figcaption {font-size:9px}
+.voting-recipes .recipe-choice h3 {font-size:clamp(14px,2.1vw,21px);line-height:1.2;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.vote-meta {display:flex;flex-wrap:wrap;gap:2px 8px;color:var(--muted);font-size:12px;margin-top:5px}
+.vote-meta span {white-space:nowrap}
+.voting-recipes .choice-pill {position:absolute;top:11px;right:11px;margin:0;padding:3px 7px;background:#dce8cf;color:#30473f}
+.voting-recipes .proposal-actions {padding:0 6px 3px;justify-content:stretch}
+.voting-recipes .recipe-link {width:100%;min-height:44px;margin:0;padding:0 4px;justify-content:center}
+.week-content .vote-progress {display:flex;align-items:center;gap:12px;padding:3px 0;margin-top:5px;border:0;box-shadow:none}
+.week-content .progress-top strong {padding:0;background:none;white-space:nowrap}
+.week-content .vote-progress progress {min-width:0;margin:0;height:6px}
+.vote-info {color:var(--muted);font-size:13px;border-top:1px solid var(--line)}
+.vote-info summary {min-height:44px;align-content:center;cursor:pointer}
+.vote-credit {padding-top:7px}
+.vote-info p {margin:0 0 7px}
+.vote-info .source-note {margin:0}
+.vote-sources {display:grid;gap:6px;margin-bottom:8px}
+.week-content .vote-actions {position:static;margin:8px 0;gap:6px;background:none;border:0;padding:0}
+.vote-actions button {min-width:0}
+.vote-saved {font-size:13px;margin:0 0 7px}
+.menu-heading {font-size:20px;margin-bottom:8px}
+.week-view .meal-card {padding:10px;gap:8px}
+.week-view .meal-card .result-note {margin:4px 0}
+.history-list,.settings-grid {display:grid;gap:10px;align-items:start}
+.settings-grid {gap:8px}
+.settings-grid > .settings-card {margin:0}
+.settings-grid .view-heading {grid-column:1/-1}
+details.settings-card {padding:0 14px}
+details.settings-card > summary {cursor:pointer;min-height:49px;align-content:center;font-weight:720;overflow-wrap:anywhere}
+details.settings-card > summary svg {margin-right:7px}
+details.settings-card[open] {padding-bottom:14px}
+details.settings-card[open] > summary {margin-bottom:8px;border-bottom:1px solid var(--line)}
+.history-list dd {text-align:right}
+.visually-hidden {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (min-width:900px) {
+  .settings-grid,.history-list,.week-view .recipe-list:not(.voting-recipes) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .week-view .recipe-list:not(.voting-recipes) {display:grid}
+  .voting-recipes .recipe-choice {padding:12px}
+}
+@media (max-width:670px) {
+  .topbar {min-height:54px;padding:calc(4px + env(safe-area-inset-top)) 12px 4px}
+  .topbar .brand-icon {width:34px;height:34px}
+  .topbar .brand small,.topbar .demo-label {display:none}
+  .top-end {gap:4px}
+  .sidebar nav {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .workspace {padding:8px 10px calc(80px + env(safe-area-inset-bottom))}
+  .week-view .vote-title {margin-bottom:7px}
+  .week-content .vote-actions button {font-size:13px}
+}
+@media (max-height:690px) and (max-width:670px) {
+  .voting-recipes .recipe-choice .food-photo {height:clamp(62px,15dvh,100px)}
+}
+.vote-saved h2 {display:inline;font-size:inherit}
+.topbar .top-avatar {color:#e6eee2}
+:root[data-theme=dark] :is(.workspace,dialog,.auth-page) a:any-link {color:var(--accent)}
+:root[data-theme=dark] :is(.secondary,input:not([type=checkbox]),select,textarea,.compact-week) {border-color:var(--control-line)}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme=light]) :is(.workspace,dialog,.auth-page) a:any-link {color:var(--accent)}
+  :root:not([data-theme=light]) :is(.secondary,input:not([type=checkbox]),select,textarea,.compact-week) {border-color:var(--control-line)}
+}

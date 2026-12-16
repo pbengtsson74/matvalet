@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { groceries } from '../../supabase/functions/_shared/domain.ts'
 import { recipePricing } from '../../supabase/functions/_shared/pricing.ts'
-import { foodImage } from '../food'
+import { FoodPhoto } from '../food-photo'
 import { allergenReview, approvedRecipes, catalog, ingredientLabel, pilotRecipe, restrictionMatches, reviewTransition, sources, validateEntry, type CatalogEntry, type ReviewState } from '../../supabase/functions/_shared/catalog/catalog.ts'
 import '../style.css'
 import './pilot.css'
@@ -65,7 +65,7 @@ function Pilot(){
             <h2>{recipe.name}</h2>
             <p>{recipe.description}</p>
           </div>
-          {entry.image==='local-category'&&<figure className="food-photo"><img src={foodImage(recipe)} alt=""/><figcaption>Lokal exempelbild</figcaption></figure>}
+          {entry.image==='local-category'&&<FoodPhoto recipe={recipe} label="Lokal exempelbild"/>}
         </header>
         <div className="catalog-controls">
           <label>Portioner<select value={recipe.portions} onChange={event=>setPortions(Number(event.target.value))}>

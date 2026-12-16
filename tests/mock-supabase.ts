@@ -1,7 +1,12 @@
+import { readdir,readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { claim, makeDb, newUser, publish, query, read, rpc, type Claim } from './db.ts'
 
 const db=await makeDb()
+const staged=new URL('../supabase/staged/',import.meta.url)
+for(const name of (await readdir(staged)).filter(file=>file.endsWith('.sql')).sort()) {
+  await db.exec(await readFile(new URL(name,staged),'utf8'))
+}
 const refreshTokens=new Map<string,string>()
 const users=new Map<string,{id:string;password:string}>()
 createServer(async(req,res)=>{
@@ -40,8 +45,18 @@ createServer(async(req,res)=>{
     if(!account||!actor)return respond(401,{code:'PGRST301',message:'Logga in'})
     if(url.pathname==='/auth/v1/logout') return respond(204,{})
     if(url.pathname==='/rest/v1/rpc/mat_snapshot') return respond(200,await read(db,actor,body.requested??undefined))
+    if(url.pathname==='/rest/v1/rpc/mat_dinner_history') return respond(200,await query(db,'authenticated',actor,'select public.mat_dinner_history() value'))
     if(url.pathname==='/rest/v1/rpc/mat_archived_plan') return respond(200,await query(db,'authenticated',actor,'select public.mat_archived_plan($1) value',[body.revision]))
-    if(url.pathname==='/rest/v1/rpc/mat_command') return respond(200,await rpc(db,actor,body.action,body.data))
+    if(url.pathname==='/rest/v1/rpc/mat_command') {
+      // Preserve mock bootstrap for the original browser test accounts. App operations use the current RPC.
+      const result=['create','invite','join'].includes(body.action)
+        ? await db.transaction(async tx=>{
+          await tx.query("select set_config('request.jwt.claim.sub',$1,true)",[actor])
+          return (await tx.query<{value:unknown}>('select public.mat_command_legacy($1,$2) value',[body.action,body.data])).rows[0].value
+        })
+        : await rpc(db,actor,body.action,body.data)
+      return respond(200,result)
+    }
     if(url.pathname==='/functions/v1/generate'){
       if(body.mode) return respond(200,{sent:0})
       const c=body.requested
@@ -54,7 +69,7 @@ createServer(async(req,res)=>{
       return respond(200,{status:c?'open':'unchanged'})
     }
     if(url.pathname==='/test/archive'){
-      await db.query("update public.weeks set start_on=start_on-7 where family=(select family from public.members where user_id=$1)",[actor])
+      await db.query("update public.weeks set start_on=date_trunc('week',now() at time zone 'Europe/Stockholm')::date-7 where family=(select family from public.members where user_id=$1)",[actor])
       return respond(200,{})
     }
     return respond(404,{})

@@ -41,7 +41,7 @@ const activeHomes=(state:Registry)=>Object.values(state.homes).filter(home=>!hom
 const activeCount=(state:Registry)=>activeHomes(state).reduce((total,home)=>total+countMembers(home),0)
 function checkCapacity(state:Registry) {
   if(Object.keys(state.homes).length>=15) throw new Error('Matvalet har nått lagringsgränsen på femton hushåll.')
-  if(activeHomes(state).length>=10) throw new Error('Matvalet har nått gränsen på tio hushåll.')
+  if(activeHomes(state).length>=4) throw new Error('Matvalet har nått gränsen på fyra hushåll.')
 }
 
 function removePreviewMember(state:Registry,home:DemoHousehold,household:number,memberId:unknown,confirmed:unknown) {
@@ -120,7 +120,7 @@ export async function previewSystemCommand(action:string,data:Record<string,unkn
       if(household===1) throw new Error('Systemadministratörens eget hushåll hanteras via de vanliga hushållsinställningarna.')
       if(action==='systemReactivate'){
         if(!home.inactive) throw new Error('Hushållet är redan aktivt.')
-        if(activeHomes(state).length>=10||activeCount(state)+countMembers(home)>20) throw new Error('Återaktivering skulle överskrida den aktiva kapaciteten.')
+        if(activeHomes(state).length>=4||activeCount(state)+countMembers(home)>8) throw new Error('Återaktivering skulle överskrida den aktiva kapaciteten.')
         delete home.inactive
       } else if(action==='systemDeactivate'){
         if(home.inactive||data.confirmed!==true) throw new Error('Bekräfta inaktiveringen av det aktiva hushållet.')
@@ -148,7 +148,7 @@ export async function previewSystemCommand(action:string,data:Record<string,unkn
     }
     if(action!=='systemInvite') throw new Error('Okänd systemåtgärd.')
     checkCapacity(state)
-    if(activeCount(state)>=20) throw new Error('Matvalet har nått gränsen på tjugo aktiva medlemmar.')
+    if(activeCount(state)>=8) throw new Error('Matvalet har nått gränsen på åtta aktiva medlemmar.')
     const email=String(data.email??'').trim().toLowerCase()
     if(!validEmail(email)) throw new Error('Kontrollera e-postadressen.')
     for(const invite of state.invites) if(invite.kind==='household'&&invite.email===email&&live(invite)) invite.revoked=true
@@ -175,7 +175,7 @@ export async function previewHouseholdCommand(action:string,data:Record<string,u
       if(kind!=='member') throw new Error('Använd Systemadministration för att bjuda in ett nytt hushåll.')
       if(!validEmail(email)) throw new Error('Kontrollera e-postadressen.')
       if(home.guest) throw new Error('Hushållet har redan två medlemmar.')
-      if(activeCount(state)>=20) throw new Error('Matvalet har nått gränsen på tjugo aktiva medlemmar.')
+      if(activeCount(state)>=8) throw new Error('Matvalet har nått gränsen på åtta aktiva medlemmar.')
       const token=createPreviewToken()
       const id=crypto.randomUUID()
       state.invites=state.invites.filter(i=>i.household!==previewHousehold||i.email!==email||i.kind!==kind||i.used)
@@ -208,7 +208,7 @@ export async function acceptPreviewInvite(token:string,name:string,family:string
     const invite=state.invites.find(i=>i.token===token&&live(i)&&(i.household===null||(state.homes[i.household]&&!state.homes[i.household].inactive)))
     if(!invite) throw new Error('Inbjudan är ogiltig eller har gått ut.')
     if(!name.trim()||name.trim().length>40) throw new Error('Ange ett visningsnamn med 1–40 tecken.')
-    if(activeCount(state)>=20) throw new Error('Matvalet har nått gränsen på tjugo aktiva medlemmar.')
+    if(activeCount(state)>=8) throw new Error('Matvalet har nått gränsen på åtta aktiva medlemmar.')
     if(invite.kind==='member'&&invite.household!==null){
       const household=invite.household
       const home=state.homes[household]
