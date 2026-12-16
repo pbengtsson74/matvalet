@@ -38,7 +38,10 @@ it('prioriterar externa recept inom kvalitetsfiltren och respekterar historik, a
   const apiRecipe=normalizeReceptApi({...record,allergens:['soja']},slug,expires())!
   const args={settings:defaults,preferences:[],history:new Set<string>(),favorites:new Set<string>(),
     slots:[{day:0,slot:0},{day:0,slot:1}],random:()=>0,external:[candidate()]}
-  expect(planRecipes(args).filter(p=>p.recipe.external)).toHaveLength(1)
+  const plan=planRecipes(args)
+  expect(plan.map(p=>Boolean(p.recipe.external))).toEqual([true,false])
+  expect(new Set(plan.map(p=>p.recipe.dishGroup)).size).toBe(2)
+  expect(planRecipes({...args,settings:{...defaults,minutes:30}}).every(p=>!p.recipe.external)).toBe(true)
   expect(planRecipes({...args,history:new Set(['kyckling-med-rostade-rotfrukter'])}).some(p=>p.recipe.dishGroup==='kyckling-med-rostade-rotfrukter')).toBe(false)
   expect(planRecipes({...args,external:[apiRecipe]}).every(p=>!p.recipe.external)).toBe(true)
   expect(planRecipes({...args,preferences:[{avoid:[],allergies:['kyckling'],favorites:[]}]}).every(p=>!p.recipe.external)).toBe(true)

@@ -234,7 +234,7 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onWeek}: {state:Sna
     : state.status==='closed' ? <Empty icon={<CalendarDays/>} title="Röstningen är stängd" description="Ni kan planera nästa och nästnästa kalendervecka."><button className="primary" onClick={()=>onWeek(nextPlanningWeek())}>Visa nästa vecka</button></Empty>
     : state.status==='waiting' ? <Empty icon={<CookingPot/>} title="Väntar på matförslag"
       description={state.error??'Båda medlemmarna kan skapa veckans matförslag.'}>
-      {(state.canGenerate??(state.canPlan??canPlan(state.start)))&&<button className="primary" disabled={busy} onClick={onGenerate}>Generera matförslag <ArrowRight size={17}/></button>}
+      {(state.canGenerate??(state.canPlan??canPlan(state.start)))&&<button className="primary" disabled={busy} onClick={onGenerate}>{isPreview&&state.proposals.length?'Komplettera matförslag':'Generera matförslag'} <ArrowRight size={17}/></button>}
     </Empty>
     : <>
       {done&&<div className="vote-saved"><h2>{waitingForMember?'Dina val är bekräftade':'Dina val är sparade'}</h2>
@@ -295,7 +295,8 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onWeek}: {state:Sna
       {state.proposals.some(p=>p.recipe.pricing)?<PriceNote proposals={state.proposals}/>:<p>Priset uppskattas för mängden som används. Hela förpackningar kan kosta mer.</p>}
       </details>
     </div>}
-    {state.status==='open'&&state.error&&<p role="status">{state.error}</p>}
+    {state.status==='open'&&state.error&&<div role="status"><p>{state.error}</p>
+      {isPreview&&state.canGenerate&&state.proposals.length>0&&<button className="secondary" disabled={busy} onClick={onGenerate}>Komplettera matförslag</button>}</div>}
     {closing&&<Modal title="Fastställ veckomeny?" close={()=>setClosing(false)}>
       <h2>Fastställ veckomeny?</h2><p>Veckans matsedel fastställs utifrån dina val utan att invänta den andra familjemedlemmen. Handlingslistan skapas automatiskt.</p>
       <div className="dialog-actions"><button className="secondary" onClick={()=>setClosing(false)}>Avbryt</button>
