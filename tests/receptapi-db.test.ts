@@ -14,6 +14,7 @@ beforeAll(async()=>{
   owner=await newUser(db,'receptapi-test@example.test')
   await rpc(db,owner,'create',{name:'Ägare',family:'Provhushåll'})
   for(const file of (await readdir(dir)).filter(n=>n.endsWith('.sql')&&n<'202612110016').sort()) await db.exec(await readFile(new URL(file,dir),'utf8'))
+  await db.exec(await readFile(new URL('202612170019_receptapi_safeupdate.sql',dir),'utf8'))
 },25000)
 afterAll(async()=>{await db?.close()})
 const service=<T>(sql:string,params:unknown[]=[])=>query<T>(db,'service_role',null,sql,params)
@@ -74,4 +75,21 @@ it('skyddar mot borttagna recept och bevarar historiken som en sammanfattning',a
   expect(summary.external).toBeUndefined()
   expect((await db.query('select i.name from public.ingredients i join public.proposals p on p.recipe=i.recipe where p.id=$1',[offer.id])).rows).toHaveLength(0)
   expect(after.items).toHaveLength(0)
+})
+
+it('avslutar underhåll och kan återställa kontrollpunkten och rensa borttagningslistan',async()=>{
+  await service('select public.mat_receptapi_cleanup(purge_all => true) value')
+  expect(await service('select public.mat_receptapi_ready() value')).toBe(false)
+  expect(await service('select public.mat_receptapi_begin_maintenance() value')).toBeTruthy()
+  await service("select public.mat_receptapi_cleanup(removed => array['borttagen-ett','borttagen-tva'], complete => true) value")
+  expect(await service('select public.mat_receptapi_ready() value')).toBe(true)
+  expect((await db.query('select slug from public.mat_receptapi_removed order by slug')).rows).toEqual([
+    {slug:'borttagen-ett'},{slug:'borttagen-tva'},
+  ])
+  await service('select public.mat_receptapi_cleanup(purge_all => true) value')
+  expect(await service('select public.mat_receptapi_ready() value')).toBe(false)
+  expect((await db.query('select checked_at,attempted_at from public.mat_receptapi_maintenance')).rows).toEqual([
+    {checked_at:null,attempted_at:null},
+  ])
+  expect((await db.query('select slug from public.mat_receptapi_removed')).rows).toEqual([])
 })
