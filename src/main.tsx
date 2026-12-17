@@ -926,7 +926,29 @@ function App() {
   const [error,setError]=useState('')
   const [shortage,setShortage]=useState<SelectionShortage>()
   const [busy,setBusy]=useState(false)
-  const [recipe,setRecipe]=useState<{p:Proposal;portions:number}>()
+  const [recipe,setRecipe]=useState<{id:string;portions:number}>()
+  const openProposal=recipe&&state?.proposals.find(proposal=>proposal.id===recipe.id)
+  const openRecipeExpiry=openProposal?.recipe.external?.expiresAt
+  useEffect(()=>{
+    if(!openRecipeExpiry) return
+    const expires=Date.parse(openRecipeExpiry)
+    if(!Number.isFinite(expires)) {setRecipe(undefined);return}
+    const closeExpired=()=>{if(Date.now()>=expires)setRecipe(undefined)}
+    let timer:number
+    const checkDeadline=()=>{
+      const remaining=expires-Date.now()
+      if(remaining<=0) closeExpired()
+      else timer=window.setTimeout(checkDeadline,Math.min(remaining,2**31-1))
+    }
+    checkDeadline()
+    document.addEventListener('visibilitychange',closeExpired)
+    window.addEventListener('pageshow',closeExpired)
+    return ()=>{
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange',closeExpired)
+      window.removeEventListener('pageshow',closeExpired)
+    }
+  },[openProposal?.id,openRecipeExpiry])
   const [theme,setTheme]=useState<Theme>(()=>{
     const saved=localStorage.getItem(themeKey)
     return themeModes.find(m=>m===saved)??'system'
@@ -1071,7 +1093,7 @@ function App() {
     catch(problem){handleGenerationError(problem,'Veckans förslag kunde inte skapas.')}
     finally{setBusy(false)}
   }
-  const openRecipe:OpenRecipe=(p,portions)=>setRecipe({p,portions:portions??p.recipe.portions})
+  const openRecipe:OpenRecipe=(p,portions)=>setRecipe({id:p.id,portions:portions??p.recipe.portions})
   if(previewInvite) return <PreviewInvite key={previewInvite} token={previewInvite}/>
   if (!state && loading) return <div className="startup"><Brand/><LoaderCircle className="spin" aria-label="Laddar Matvalet"/></div>
   if (!state && error) return <div className="startup"><Brand/><p role="alert">{error}</p><button className="primary" onClick={()=>void refresh()}>Försök igen</button></div>
@@ -1117,7 +1139,7 @@ function App() {
       </div>
     </Modal>}
     {notice&&<div className="toast" role="status"><CircleCheck size={19}/>{notice}</div>}
-    {recipe&&<RecipeDialog p={recipe.p} initial={recipe.portions} state={state} busy={busy} run={run} close={()=>setRecipe(undefined)}/>}
+    {recipe&&openProposal&&<RecipeDialog key={recipe.id} p={openProposal} initial={recipe.portions} state={state} busy={busy} run={run} close={()=>setRecipe(undefined)}/>}
   </div>
 }
 

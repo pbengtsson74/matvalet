@@ -105,3 +105,21 @@ test('service worker förladdar neutral bild, cachar visade motiv och ger neutra
   expect(decoded[0].pixels).not.toBe(decoded[2].pixels)
   expect(decoded[1].pixels).toBe(decoded[2].pixels)
 })
+
+test('extern receptdialog släpper utgången data även utan nät och ny ögonblicksbild',async({page,context})=>{
+  await page.clock.install()
+  const expiry=await page.evaluate(()=>new Date(Date.now()+60000).toISOString())
+  await seedPhotoWeek(page)
+  await page.evaluate(({start,expiry})=>{
+    const key='bengtssons-preview-example-v1'
+    const state=JSON.parse(localStorage.getItem(key)!)
+    state.weeks[start].proposals[1].recipe.external.expiresAt=expiry
+    localStorage.setItem(key,JSON.stringify(state))
+  },{start:nextPlanningWeek(),expiry})
+  await page.reload()
+  await page.getByRole('button',{name:'Visa recept för Kockens korv med ris'}).click()
+  await expect(page.getByRole('dialog').getByRole('link',{name:'Extern källa'})).toBeVisible()
+  await context.setOffline(true)
+  await page.clock.fastForward(61000)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
