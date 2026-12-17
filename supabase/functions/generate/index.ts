@@ -10,6 +10,8 @@ import { fallback } from '../_shared/recipes.ts'
 import type { Claim } from '../_shared/claim.ts'
 import { receptApiCacheHours, receptApiClient, ReceptApiError, receptApiRetention } from '../_shared/receptapi.ts'
 
+import { maintainReceptApi } from '../_shared/receptapi-maintenance.ts'
+
 const url = Deno.env.get('SUPABASE_URL')!
 const stagingCatalogOnly = new URL(url).hostname === 'xwuuwqkiqlntxjepmawg.supabase.co'
 const allowedOrigin = stagingCatalogOnly ? 'https://pbengtsson74.github.io' : Deno.env.get('MATVALET_ORIGIN')
@@ -25,59 +27,6 @@ const cacheHours = receptApiCacheHours(Deno.env.get('RECEPTAPI_CACHE_HOURS'))
 const receptKey = Deno.env.get('RECEPTAPI_KEY') ?? ''
 const receptEnabled = !!retention && !!receptKey && Deno.env.get('RECEPTAPI_RETENTION_READY')==='true'
 const receptApi = receptApiClient(receptKey,async pool=>(await service.rpc('mat_receptapi_reserve',{pool})).data===true)
-async function maintainReceptApi() {
-  const {error:cleanupError}=await service.rpc(
-    'mat_receptapi_cleanup',{purge_all:!receptEnabled}
-  )
-  if(cleanupError) {
-    console.error('ReceptAPI: initial cleanup failed')
-    return
-  }
-  if(!receptEnabled) return
-
-  const {data:since,error:beginError}=await service.rpc(
-    'mat_receptapi_begin_maintenance'
-  )
-  if(beginError) {
-    console.error('ReceptAPI: maintenance start failed')
-    return
-  }
-  if(typeof since!=='string') return
-
-  try {
-    const removed=await receptApi.removed(since)
-    const {error}=await service.rpc(
-      'mat_receptapi_cleanup',{removed,complete:true}
-    )
-    if(error) {
-      console.error('ReceptAPI: maintenance completion failed')
-      return
-    }
-    const ready=await service.rpc('mat_receptapi_ready')
-    if(ready.error||ready.data!==true) {
-      console.error('ReceptAPI: readiness verification failed')
-      return
-    }
-    console.info('ReceptAPI: maintenance completed')
-  } catch(error) {
-    if(error instanceof ReceptApiError) {
-      console.error('ReceptAPI: HTTP or validation status',error.status)
-      if(error.status===401) {
-        const {error:purgeError}=await service.rpc(
-          'mat_receptapi_cleanup',{purge_all:true}
-        )
-        if(purgeError) console.error('ReceptAPI: purge failed')
-      }
-    } else if(error instanceof Error) {
-      const kind=['TimeoutError','AbortError','TypeError','SyntaxError']
-        .includes(error.name)?error.name:'UnknownError'
-      console.error('ReceptAPI: request failed',kind)
-    } else {
-      console.error('ReceptAPI: unknown failure')
-    }
-  }
-}
-
 async function externalRecipes(start:string) {
   const end = Date.parse(start)+7*86400000-3600000
   if(!Number.isFinite(end)||end>Date.now()+retention*86400000||!receptEnabled||(await service.rpc('mat_receptapi_ready')).data!==true) return []
@@ -191,7 +140,7 @@ Deno.serve(async request=>{
   if(body?.mode==='tick'||body?.mode==='ready-cron') {
     if(!cronSecret||request.headers.get('x-matvalet-cron')!==cronSecret) return reply(401,{error:'Obehörigt anrop.'})
     if(body.mode==='tick') {
-      try { await maintainReceptApi() } catch { /* Notification delivery is independent. */ }
+      try { await maintainReceptApi(service,receptApi,receptEnabled) } catch { /* Notification delivery is independent. */ }
     }
     try {return reply(200,{sent:await deliver(body.mode==='tick'?'tick':'ready')})}
     catch {return reply(503,{error:'Notiser kunde inte behandlas.'})}
