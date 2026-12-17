@@ -103,7 +103,7 @@ export function receptApiClient(key:string,reserve:(pool:Pool)=>Promise<boolean>
   async function get(path:string,pool:Pool) {
     if(!key||!await reserve(pool)) throw new ReceptApiError(429)
     const result=await send(endpoint+path,{headers:{'x-api-key':key,Accept:'application/json'},cache:'no-store',
-      redirect:'error',signal:AbortSignal.timeout(2200)})
+      redirect:'error',signal:AbortSignal.timeout(10000)})
     if(!result.ok) throw new ReceptApiError(result.status)
     const body=object(await result.json())
     if(object(body.meta).attribution!==receptApiAttribution) throw new ReceptApiError(502)

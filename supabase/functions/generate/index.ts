@@ -26,15 +26,55 @@ const receptKey = Deno.env.get('RECEPTAPI_KEY') ?? ''
 const receptEnabled = !!retention && !!receptKey && Deno.env.get('RECEPTAPI_RETENTION_READY')==='true'
 const receptApi = receptApiClient(receptKey,async pool=>(await service.rpc('mat_receptapi_reserve',{pool})).data===true)
 async function maintainReceptApi() {
-  await service.rpc('mat_receptapi_cleanup',{purge_all:!receptEnabled})
+  const {error:cleanupError}=await service.rpc(
+    'mat_receptapi_cleanup',{purge_all:!receptEnabled}
+  )
+  if(cleanupError) {
+    console.error('ReceptAPI: initial cleanup failed')
+    return
+  }
   if(!receptEnabled) return
-  const {data:since}=await service.rpc('mat_receptapi_begin_maintenance')
+
+  const {data:since,error:beginError}=await service.rpc(
+    'mat_receptapi_begin_maintenance'
+  )
+  if(beginError) {
+    console.error('ReceptAPI: maintenance start failed')
+    return
+  }
   if(typeof since!=='string') return
+
   try {
     const removed=await receptApi.removed(since)
-    await service.rpc('mat_receptapi_cleanup',{removed,complete:true})
+    const {error}=await service.rpc(
+      'mat_receptapi_cleanup',{removed,complete:true}
+    )
+    if(error) {
+      console.error('ReceptAPI: maintenance completion failed')
+      return
+    }
+    const ready=await service.rpc('mat_receptapi_ready')
+    if(ready.error||ready.data!==true) {
+      console.error('ReceptAPI: readiness verification failed')
+      return
+    }
+    console.info('ReceptAPI: maintenance completed')
   } catch(error) {
-    if(error instanceof ReceptApiError&&error.status===401) await service.rpc('mat_receptapi_cleanup',{purge_all:true})
+    if(error instanceof ReceptApiError) {
+      console.error('ReceptAPI: HTTP or validation status',error.status)
+      if(error.status===401) {
+        const {error:purgeError}=await service.rpc(
+          'mat_receptapi_cleanup',{purge_all:true}
+        )
+        if(purgeError) console.error('ReceptAPI: purge failed')
+      }
+    } else if(error instanceof Error) {
+      const kind=['TimeoutError','AbortError','TypeError','SyntaxError']
+        .includes(error.name)?error.name:'UnknownError'
+      console.error('ReceptAPI: request failed',kind)
+    } else {
+      console.error('ReceptAPI: unknown failure')
+    }
   }
 }
 
