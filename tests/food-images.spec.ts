@@ -123,3 +123,58 @@ test('extern receptdialog släpper utgången data även utan nät och ny ögonbl
   await page.clock.fastForward(61000)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
+
+test('öppen inköpsexport rensas vid utgång offline och gammalt serversvar återinför inget',async({page,context})=>{
+  await page.clock.install()
+  const expiry=await page.evaluate(()=>new Date(Date.now()+60000).toISOString())
+  await seedPhotoWeek(page)
+  await page.evaluate(({start,expiry})=>{
+    const key='bengtssons-preview-example-v1'
+    const state=JSON.parse(localStorage.getItem(key)!)
+    const week=state.weeks[start]
+    const [internal,external]=week.proposals
+    const ingredient=(name:string,amount:number)=>({name,amount,unit:'g',group:'Frukt och grönt'})
+    internal.recipe.ingredients=[ingredient('potatis',200)]
+    external.day=1
+    external.recipe.ingredients=[ingredient('rotselleri',300)]
+    external.recipe.external.expiresAt=expiry
+    week.status='ready'
+    week.settings.days=[0,1]
+    week.meals=week.proposals.map((p:typeof internal)=>({day:p.day,proposal:p.id,portions:p.recipe.portions,reason:'Enigt'}))
+    week.items=[
+      {...ingredient('potatis',200),key:'potatis:g'},
+      {...ingredient('rotselleri',300),key:'rotselleri:g'},
+      {...ingredient('handlistans äpple',100),key:'manual:1',manual:true},
+    ]
+    localStorage.setItem(key,JSON.stringify(state))
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async(value:string)=>{document.body.dataset.clipboard=value}}})
+  },{start:nextPlanningWeek(),expiry})
+  await page.getByRole('button',{name:'Handla',exact:true}).click()
+  const attribution=page.getByRole('link',{name:/Data från ReceptAPI/})
+  await expect(attribution).toBeVisible()
+  const open=()=>page.getByRole('button',{name:'Handla hos Willys eller Coop'}).click()
+  await open()
+  const dialog=page.getByRole('dialog',{name:'Exportera till butik'})
+  await expect(dialog.getByLabel('Lista att kopiera')).toHaveValue(/Rotselleri 300 g/)
+  await dialog.getByRole('button',{name:'Kopiera produktnamn'}).click()
+  await expect(page.locator('body')).toHaveAttribute('data-clipboard',/Rotselleri/)
+  await context.setOffline(true)
+  await page.clock.fastForward(61000)
+  await expect(dialog).toHaveCount(0)
+  await expect(attribution).toHaveCount(0)
+  await open()
+  await expect(dialog.getByLabel('Lista att kopiera')).toHaveValue('Potatis 200 g\nHandlistans äpple 100 g')
+  await dialog.getByRole('button',{name:'Kopiera butikslistan'}).click()
+  await expect(page.locator('body')).toHaveAttribute('data-clipboard','Potatis 200 g\nHandlistans äpple 100 g')
+  await dialog.getByRole('button',{name:'Kopiera produktnamn'}).click()
+  await expect(page.locator('body')).toHaveAttribute('data-clipboard','Potatis\nHandlistans äpple')
+  await context.setOffline(false)
+  await page.clock.fastForward(6000)
+  await expect(dialog.getByLabel('Lista att kopiera')).toHaveValue('Potatis 200 g\nHandlistans äpple 100 g')
+  await dialog.getByRole('button',{name:'Stäng',exact:true}).click()
+  await page.getByRole('button',{name:'Kopiera',exact:true}).click()
+  await expect(page.locator('body')).toHaveAttribute('data-clipboard',/potatis 200 g[\s\S]*handlistans äpple 100 g/)
+  await page.getByRole('button',{name:'Veckan',exact:true}).click()
+  await expect(page.getByText('Kockens korv med ris',{exact:true})).toBeVisible()
+  await expect(page.getByText('Receptet är inte längre tillgängligt',{exact:true})).toBeVisible()
+})

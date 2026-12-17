@@ -8,6 +8,7 @@ import { dateAt, days, groups, isoWeek, mondayOf, scale, units, type Item, type 
 import { mealEstimate, priceIsStale, recipeCost } from '../supabase/functions/_shared/pricing.ts'
 import { FoodPhoto } from './food-photo'
 import { listsokList, storeList } from './store-export'
+import { nextRecipeExpiry, retainSnapshot, shoppingUsesExternalRecipes } from './recipe-retention'
 import { calendarWeek, canPlan, nextPlanningWeek } from '../supabase/functions/_shared/schedule.ts'
 import { Notifications, disconnectPush, dispatchReady } from './notifications'
 import { planningCatalog, RecipeSelectionError, type SelectionShortage } from '../supabase/functions/_shared/catalog/planner.ts'
@@ -257,12 +258,12 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onWeek}: {state:Sna
           const selected=p.id===preferred
           return <article className={'recipe-card '+(selected?'selected':'')} key={p.id}>
             <button type="button" className="recipe-choice" aria-pressed={selected} aria-label={'Välj '+p.recipe.name} disabled={busy||p.recipe.externalUnavailable} onClick={()=>void run('vote',{day,proposal:p.id})}>
-              <RecipePhoto recipe={p.recipe}/>
-              <div className="recipe-copy"><h3>{p.recipe.name}</h3><div className="vote-meta"><span><Clock3 size={14}/> {p.recipe.minutes} min</span><span>ca {money(recipeCost(p.recipe,p.recipe.portions)/p.recipe.portions)}/port</span></div>
+              {!p.recipe.externalUnavailable&&<RecipePhoto recipe={p.recipe}/>}
+              <div className="recipe-copy"><h3>{p.recipe.name}</h3><div className="vote-meta">{p.recipe.externalUnavailable?<span>Receptet är inte längre tillgängligt</span>:<><span><Clock3 size={14}/> {p.recipe.minutes} min</span><span>ca {money(recipeCost(p.recipe,p.recipe.portions)/p.recipe.portions)}/port</span></>}</div>
               {selected&&<span className="choice-pill is-selected"><Check size={16}/> Vald</span>}</div>
             </button>
             <div className="proposal-actions">
-              <button className="recipe-link" aria-label={'Visa recept för '+p.recipe.name} onClick={()=>onRecipe(p)}>Visa recept <ChevronRight size={15}/></button>
+              <button className="recipe-link" disabled={p.recipe.externalUnavailable} aria-label={'Visa recept för '+p.recipe.name} onClick={()=>onRecipe(p)}>Visa recept <ChevronRight size={15}/></button>
             </div>
           </article>
         })}</div>
@@ -316,7 +317,7 @@ function VoteView({state,busy,run,onMenu,onRecipe,onGenerate,onWeek}: {state:Sna
 function MenuView({state,busy,run,onRecipe,onVote}: {state:Snapshot;busy:boolean;run:Run;onRecipe:OpenRecipe;onVote:()=>void}) {
   const [editing,setEditing]=useState<number>()
   const [replacement,setReplacement]=useState('')
-  const dayProposals=state.proposals.filter(p=>p.day===editing)
+  const dayProposals=state.proposals.filter(p=>p.day===editing&&!p.recipe.externalUnavailable)
   const currentProposal=state.meals.find(meal=>meal.day===editing)?.proposal
   const [custom,setCustom]=useState<Snapshot['meals'][number]>()
   const [customName,setCustomName]=useState('')
@@ -333,12 +334,12 @@ function MenuView({state,busy,run,onRecipe,onVote}: {state:Snapshot;busy:boolean
         const original=state.proposals.find(p=>p.id===m.original)
         const modified=!!original&&original.id!==p.id
         const isToday=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeZone:'Europe/Stockholm'}).format(dateAt(state.start,m.day))===today
-        return <article className={'meal-card panel '+(isToday?'today':'')} key={m.day}>{!m.customName&&<RecipePhoto recipe={p.recipe}/>}<div className="recipe-copy">
+        return <article className={'meal-card panel '+(isToday?'today':'')} key={m.day}>{!m.customName&&!p.recipe.externalUnavailable&&<RecipePhoto recipe={p.recipe}/>}<div className="recipe-copy">
           <div className="category">{days[m.day]} · {dateFmt.format(dateAt(state.start,m.day))}{isToday?' · Idag':''}</div>
-          <h3>{m.customName??p.recipe.name}</h3>{m.customName?<p>Eget middagsval · Okänt pris</p>:<RecipeMeta recipe={p.recipe} portions={m.portions}/>}
+          <h3>{m.customName??p.recipe.name}</h3>{m.customName?<p>Eget middagsval · Okänt pris</p>:p.recipe.externalUnavailable?<p>Receptet är inte längre tillgängligt</p>:<RecipeMeta recipe={p.recipe} portions={m.portions}/>}
           <p className="result-note">{modified?'Ändrad · Ursprungligt val: '+original.recipe.name+' · ':''}{m.reason}{m.decider?' · '+(state.members.find(v=>v.id===m.decider)?.name??'Familjemedlem'):''}</p>
           {state.results.length>0&&<details className="result-details"><summary>Visa röster</summary>{state.results.filter(v=>v.day===m.day).map(v=><div key={v.user}>{state.members.find(u=>u.id===v.user)?.name} · {state.proposals.find(pr=>pr.id===v.proposal)?.recipe.name}</div>)}</details>}
-        </div><div className="meal-actions">{!m.customName&&<><button className="text-button" onClick={()=>onRecipe(p,m.portions)}>Visa recept <ChevronRight size={15}/></button>{!ended&&!state.archived&&!state.replanning&&<button className="text-button quiet" onClick={()=>{setReplacement(p.id);setEditing(m.day)}}>Byt rätt</button>}</>}
+        </div><div className="meal-actions">{!m.customName&&<><button className="text-button" disabled={p.recipe.externalUnavailable} onClick={()=>onRecipe(p,m.portions)}>Visa recept <ChevronRight size={15}/></button>{!ended&&!state.archived&&!state.replanning&&<button className="text-button quiet" onClick={()=>{setReplacement(p.id);setEditing(m.day)}}>Byt rätt</button>}</>}
           {state.admin&&state.status==='ready'&&!ended&&!state.archived&&!state.replanning&&!state.pausedDays?.includes(m.day)&&
             <button className="text-button quiet" disabled={busy} onClick={()=>{setCustom(m);setCustomName(m.customName??'')}}>{m.customName?'Ändra eget val':'Eget middagsval'}</button>}
         </div></article>
@@ -431,10 +432,14 @@ function ShopView({state,busy,run,onMenu,onWeek,notice}: {state:Snapshot;busy:bo
   const [group,setGroup]=useState(groups[7])
   const estimate=mealEstimate(state.meals,state.proposals)
   const items=state.items.filter(i=>!i.deleted)
+  const usesReceptApi=shoppingUsesExternalRecipes(state)
+  const currentItems=()=>retainSnapshot(state).items.filter(i=>!i.deleted)
   const visible=items.filter(i=>!hide||(!i.checked&&!i.home))
   const exportText=exporting?storeList(items,onlyRemaining):''
   const listsokText=exporting?listsokList(items,onlyRemaining):''
-  async function copyStore(text:string, success:string) {
+  async function copyStore(format:typeof storeList, success:string) {
+    const text=format(currentItems(),onlyRemaining)
+    if(!text) return
     try {
       await navigator.clipboard.writeText(text)
       setCopyStatus(success)
@@ -443,8 +448,9 @@ function ShopView({state,busy,run,onMenu,onWeek,notice}: {state:Snapshot;busy:bo
     }
   }
   async function copy() {
+    const copyItems=currentItems()
     const text=groups.flatMap(g=>{
-      const list=items.filter(i=>i.group===g)
+      const list=copyItems.filter(i=>i.group===g)
       return list.length?[g,...list.map(i=>(i.checked?'✓ ':i.home?'Hemma · ':'– ')+i.name+' '+fmt.format(i.amount)+' '+i.unit),'']:[]
     }).join('\n')
     try {await navigator.clipboard.writeText(text);notice('Handlingslistan kopierades.')} catch {notice('Det gick inte att kopiera från den här enheten.')}
@@ -456,6 +462,7 @@ function ShopView({state,busy,run,onMenu,onWeek,notice}: {state:Snapshot;busy:bo
       <div><Coins size={20}/><span><strong>{estimate.known?'ca '+money(estimate.total):'Okänt pris'}</strong><small>{estimate.known===estimate.count?'Beräknad receptkostnad':`Ofullständig delsumma · ${estimate.known} av ${estimate.count} middagar ingår`}</small></span></div>
     </section>}
     {state.status!=='ready'&&!items.length&&<Empty icon={<ShoppingBasket/>} title={state.status==='paused'?'Inga inköp planerade':'Handlingslistan väntar'} description="Du kan lägga till egna varor redan nu."><button className="secondary" onClick={onMenu}>Till matsedeln <ArrowRight size={16}/></button></Empty>}
+    {usesReceptApi&&<p className="source-note"><ReceptApiCredit/></p>}
     <div className="shop-tools"><label className="check-label"><input type="checkbox" checked={hide} onChange={e=>setHide(e.target.checked)}/> Dölj klara varor</label><div><button className="secondary" onClick={()=>void copy()}><Copy size={17}/> Kopiera</button><button className="primary" onClick={()=>{setAmount('1');setName('');setUnit('st');setGroup(groups[7]);setAdding(true)}}><Plus size={19}/> Lägg till</button></div></div>
       {items.length>0&&<button className="secondary store-export-button" onClick={()=>{setCopyStatus('');setExporting(true)}}>Handla hos Willys eller Coop</button>}
       {visible.length===0&&(state.status==='ready'||items.length>0)&&<Empty icon={<CircleCheck/>} title="Inga varor att visa" description="Visa klara varor eller lägg till något på listan."/>}
@@ -475,14 +482,14 @@ function ShopView({state,busy,run,onMenu,onWeek,notice}: {state:Snapshot;busy:bo
       <label className="check-label"><input type="checkbox" checked={onlyRemaining} onChange={e=>{setOnlyRemaining(e.target.checked);setCopyStatus('')}}/> Bara varor som återstår att köpa</label>
       <label>Lista att kopiera<textarea className="store-export-text" rows={6} readOnly value={exportText} onFocus={e=>e.target.select()}/></label>
       {!exportText&&<p>Inga varor återstår att köpa.</p>}
-      <button className="primary" disabled={!exportText} onClick={()=>void copyStore(exportText,'Butikslistan kopierades.')}><Copy size={17}/> Kopiera butikslistan</button>
+      <button className="primary" disabled={!exportText} onClick={()=>void copyStore(storeList,'Butikslistan kopierades.')}><Copy size={17}/> Kopiera butikslistan</button>
       <div className="store-export-links">
         <a className="secondary" href="https://www.coop.se/handla/" target="_blank" rel="noopener noreferrer">Öppna Coop <ArrowRight size={16}/></a>
       </div>
       <h3>Willys Listsök</h3>
       <p>Kopiera produktnamnen, öppna Listsök och klistra in dem i sökfältet. Listan har en produkt per rad.</p>
       <label>Produktnamn för Listsök<textarea className="store-export-text" rows={3} readOnly value={listsokText} onFocus={e=>e.target.select()}/></label>
-      <button className="secondary" disabled={!listsokText} onClick={()=>void copyStore(listsokText,'Produktnamnen kopierades.')}><Copy size={17}/> Kopiera produktnamn</button>
+      <button className="secondary" disabled={!listsokText} onClick={()=>void copyStore(listsokList,'Produktnamnen kopierades.')}><Copy size={17}/> Kopiera produktnamn</button>
       <div className="store-export-links">
         <a className="secondary" href="https://www.willys.se/artikel/listsok" target="_blank" rel="noopener noreferrer">Öppna Willys Listsök <ArrowRight size={16}/></a>
         <a className="secondary" href="https://www.willys.se/" target="_blank" rel="noopener noreferrer">Öppna Willys startsida <ArrowRight size={16}/></a>
@@ -928,27 +935,27 @@ function App() {
   const [busy,setBusy]=useState(false)
   const [recipe,setRecipe]=useState<{id:string;portions:number}>()
   const openProposal=recipe&&state?.proposals.find(proposal=>proposal.id===recipe.id)
-  const openRecipeExpiry=openProposal?.recipe.external?.expiresAt
+  const nextExpiry=state?nextRecipeExpiry(state):Infinity
   useEffect(()=>{
-    if(!openRecipeExpiry) return
-    const expires=Date.parse(openRecipeExpiry)
-    if(!Number.isFinite(expires)) {setRecipe(undefined);return}
-    const closeExpired=()=>{if(Date.now()>=expires)setRecipe(undefined)}
+    if(!Number.isFinite(nextExpiry)) return
     let timer:number
     const checkDeadline=()=>{
-      const remaining=expires-Date.now()
-      if(remaining<=0) closeExpired()
+      window.clearTimeout(timer)
+      const remaining=nextExpiry-Date.now()
+      if(remaining<=0) setState(current=>current&&retainSnapshot(current))
       else timer=window.setTimeout(checkDeadline,Math.min(remaining,2**31-1))
     }
     checkDeadline()
-    document.addEventListener('visibilitychange',closeExpired)
-    window.addEventListener('pageshow',closeExpired)
+    document.addEventListener('visibilitychange',checkDeadline)
+    window.addEventListener('pageshow',checkDeadline)
+    window.addEventListener('online',checkDeadline)
     return ()=>{
       window.clearTimeout(timer)
-      document.removeEventListener('visibilitychange',closeExpired)
-      window.removeEventListener('pageshow',closeExpired)
+      document.removeEventListener('visibilitychange',checkDeadline)
+      window.removeEventListener('pageshow',checkDeadline)
+      window.removeEventListener('online',checkDeadline)
     }
-  },[openProposal?.id,openRecipeExpiry])
+  },[nextExpiry])
   const [theme,setTheme]=useState<Theme>(()=>{
     const saved=localStorage.getItem(themeKey)
     return themeModes.find(m=>m===saved)??'system'
@@ -961,7 +968,7 @@ function App() {
     try {
       const currentState=await snapshot(week)
       if(current!==seq.current||week!==targetRef.current) return
-      setState(currentState);setLoadedTarget(week)
+      setState(currentState&&retainSnapshot(currentState));setLoadedTarget(week)
       if(!currentState){setRecipe(undefined);setShortage(undefined);setError('')}
     } catch (problem) {
       if(current===seq.current)setError(problem instanceof Error?problem.message:'Det gick inte att hämta veckan.')
@@ -1125,7 +1132,7 @@ function App() {
             : <VoteView key={state.start+state.weekId} state={state} busy={busy} run={run} onMenu={()=>navigate('week')} onRecipe={openRecipe} onGenerate={()=>void generateNow()} onWeek={selectWeek}/>}
         </div>}
         {view==='history'&&<HistoryView/>}
-        {view==='shop'&&<ShopView state={state} busy={busy} run={run} onMenu={()=>navigate('week')} onWeek={selectWeek} notice={setNotice}/>}
+        {view==='shop'&&<ShopView key={state.start+':'+state.proposals.filter(p=>p.recipe.externalUnavailable).length} state={state} busy={busy} run={run} onMenu={()=>navigate('week')} onWeek={selectWeek} notice={setNotice}/>}
         {view==='settings'&&<div className="settings-grid"><SettingsView onWeek={week=>navigate('week',{week})} state={state} busy={busy} run={run} theme={theme} setTheme={setTheme} notice={setNotice}/></div>}
         </>}
       </main>
@@ -1139,7 +1146,7 @@ function App() {
       </div>
     </Modal>}
     {notice&&<div className="toast" role="status"><CircleCheck size={19}/>{notice}</div>}
-    {recipe&&openProposal&&<RecipeDialog key={recipe.id} p={openProposal} initial={recipe.portions} state={state} busy={busy} run={run} close={()=>setRecipe(undefined)}/>}
+    {recipe&&openProposal&&!openProposal.recipe.externalUnavailable&&<RecipeDialog key={recipe.id} p={openProposal} initial={recipe.portions} state={state} busy={busy} run={run} close={()=>setRecipe(undefined)}/>}
   </div>
 }
 

@@ -140,7 +140,7 @@ export function mealEstimate(meals:Meal[],proposals:Proposal[]) {
   for(const meal of meals) {
     if(meal.customName) continue
     const recipe=proposals.find(p=>p.id===meal.proposal)?.recipe
-    if(!recipe) continue
+    if(!recipe||recipe.externalUnavailable) continue
     total+=recipeCost(recipe,meal.portions)
     known++
   }
