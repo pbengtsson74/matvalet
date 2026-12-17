@@ -9,8 +9,11 @@ const since='2026-11-17T00:00:00.000Z'
 test.each([
   {name:'tom borttagningslista',code:null,expectedCode:null},
   {name:'RPC-fel med SQLSTATE',code:'57014',expectedCode:'57014'},
+  {name:'skalär underfråga',code:'21000',expectedCode:'21000',message:'more than one row returned by a subquery used as an expression',kind:'scalar_subquery'},
+  {name:'dubblerad UPSERT',code:'21000',expectedCode:'21000',message:'ON CONFLICT DO UPDATE command cannot affect row a second time',kind:'conflict'},
+  {name:'okänt cardinality-fel',code:'21000',expectedCode:'21000',kind:'unclassified'},
   {name:'osäkert felfält',code:'syntetisk-hemlighet',expectedCode:'UNKNOWN'},
-])('underhåll via Supabase-klienten: $name',async({code,expectedCode})=>{
+])('underhåll via Supabase-klienten: $name',async({code,expectedCode,message,kind})=>{
   const calls:unknown[]=[]
   const dbFetch=vi.fn<typeof fetch>(async(input,init)=>{
     const rpc=new URL(String(input)).pathname.split('/').at(-1)
@@ -20,7 +23,7 @@ test.each([
     if(rpc==='mat_receptapi_begin_maintenance') return Response.json(since)
     if(rpc==='mat_receptapi_reserve'||rpc==='mat_receptapi_ready') return Response.json(true)
     if(rpc==='mat_receptapi_cleanup') {
-      if(body.complete&&code) return Response.json({code,message:'syntetisk-hemlighet',details:'receptdetaljer'}, {status:500})
+      if(body.complete&&code) return Response.json({code,message:message??'syntetisk-hemlighet',details:'receptdetaljer'}, {status:500})
       return new Response(null,{status:204})
     }
     throw new Error('Oväntat RPC-anrop')
@@ -37,7 +40,7 @@ test.each([
   const error=vi.spyOn(console,'error').mockImplementation(()=>{})
   const info=vi.spyOn(console,'info').mockImplementation(()=>{})
   try {
-    await maintainReceptApi(db,api,true)
+    expect(await maintainReceptApi(db,api,true)).toBe(kind)
     expect(calls).toEqual([
       ['mat_receptapi_cleanup',{purge_all:false}],['mat_receptapi_begin_maintenance',{}],
       ['mat_receptapi_reserve',{pool:'maintenance'}],['/api/v1/recipes/removed',since,'1000','0'],

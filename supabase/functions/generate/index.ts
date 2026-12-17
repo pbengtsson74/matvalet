@@ -139,10 +139,11 @@ Deno.serve(async request=>{
   const body=await request.json().catch(()=>({}))
   if(body?.mode==='tick'||body?.mode==='ready-cron') {
     if(!cronSecret||request.headers.get('x-matvalet-cron')!==cronSecret) return reply(401,{error:'Obehörigt anrop.'})
+    let maintenance: Awaited<ReturnType<typeof maintainReceptApi>> = undefined
     if(body.mode==='tick') {
-      try { await maintainReceptApi(service,receptApi,receptEnabled) } catch { /* Notification delivery is independent. */ }
+      try { maintenance=await maintainReceptApi(service,receptApi,receptEnabled) } catch { /* Notification delivery is independent. */ }
     }
-    try {return reply(200,{sent:await deliver(body.mode==='tick'?'tick':'ready')})}
+    try {return reply(200,{sent:await deliver(body.mode==='tick'?'tick':'ready'),...(stagingCatalogOnly&&maintenance?{maintenance}:{})})}
     catch {return reply(503,{error:'Notiser kunde inte behandlas.'})}
   }
   const authorization=request.headers.get('authorization')
