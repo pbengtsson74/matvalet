@@ -2,7 +2,7 @@ import { allergenReview, classifyRestrictions, strictTerm } from './catalog/cata
 import { dishGroupOf, externalRecipeBlocked, planningCatalog } from './catalog/planner.ts'
 import { canonical, rounded, scale, units, type Ingredient, type Preferences, type Proposal, type Recipe, type Settings } from './domain.ts'
 import { allowsMeal, datedOffers, mealDate, type MealPlanLimits } from './catalog/meal-preferences.ts'
-import { hasInternalPrice, priceRecipe } from './pricing.ts'
+import { hasInternalPrice, priceKey, priceRecipe } from './pricing.ts'
 import { receptApiAttribution, receptApiHome } from './receptapi-source.ts'
 
 const endpoint = receptApiHome+'api/v1/'
@@ -65,6 +65,8 @@ export type ReceptApiPlan = {
   history:Set<string>
   kept?:Proposal[]
   limits?:MealPlanLimits
+  allowUncatalogued?:boolean
+  onEligibleListings?:(count:number)=>void
 }
 function planSearch(plan:ReceptApiPlan) {
   const {start,settings,preferences,history,kept=[],limits} = plan
@@ -88,11 +90,11 @@ function planSearch(plan:ReceptApiPlan) {
   const queries=[first,alternate].flatMap(search=>search?[search.q]:[])
   return {
     queries,
-    acceptListing:(group:string,title:string,minutes:unknown)=>{
-      const category=categoriesByGroup.get(group)
+    acceptListing:(group:string|undefined,title:string,minutes:unknown)=>{
+      const category=group?categoriesByGroup.get(group):undefined
       const name=canonical(title)
       const words=name.split(/[^\p{L}\p{M}]+/u)
-      return !!category&&!blockedGroups.has(group)&&canOffer(category)
+      return (group?!!category&&!blockedGroups.has(group)&&canOffer(category):!!plan.allowUncatalogued)
         &&!(typeof minutes==='number'&&minutes>settings.minutes)
         &&!terms.some(term=>words.some(word=>word.startsWith(term))||(term.includes(' ')&&name.includes(term)))
     },
@@ -150,7 +152,33 @@ function normalizeMeasure(row:Json,name:string) {
   return units.includes(normalized[0])?{amount,unit:normalized[0]}:undefined
 }
 
-export function normalizeReceptApi(value:unknown, slug:string, expiresAt:string):Recipe|undefined {
+// A conservative identity for the staging experiment. Identical reviewed
+// ingredient sets collide even if the supplier renames or republishes a dish.
+function ingredientIdentity(category:string,ingredients:Ingredient[]) {
+  return JSON.stringify([category,[...new Set(ingredients.map(i=>priceKey(i.name)))].sort()])
+}
+const internalIdentities=new Map<string,Set<string>>()
+const vegetarianIngredients=new Set<string>()
+for(const {dishGroup,recipe} of planningCatalog){
+  const signature=ingredientIdentity(recipe.category,recipe.ingredients)
+  const groups=internalIdentities.get(signature)??new Set<string>()
+  groups.add(dishGroup)
+  internalIdentities.set(signature,groups)
+  if(recipe.category==='Vegetariskt') for(const ingredient of recipe.ingredients) vegetarianIngredients.add(priceKey(ingredient.name))
+}
+function newDishGroup(category:string,ingredients:Ingredient[]) {
+  const identity=ingredientIdentity(category,ingredients)
+  const existing=internalIdentities.get(identity)
+  if(existing) return existing.size===1?[...existing][0]:undefined
+  // Fixed, opaque key. It contains neither an external ID nor recipe content.
+  let hash=0xcbf29ce484222325n
+  for(const byte of new TextEncoder().encode(identity)){
+    hash=BigInt.asUintN(64,(hash^BigInt(byte))*0x100000001b3n)
+  }
+  return 'ext-'+hash.toString(16).padStart(16,'0')
+}
+
+export function normalizeReceptApi(value:unknown, slug:string, expiresAt:string,allowUncatalogued=false):Recipe|undefined {
   const r=object(value), source=object(r.source)
   if(!slugPattern.test(slug)||r.slug!==slug||r.category!=='huvudratt'||r.text_status!=='rewritten'
     ||!text(r.title,160)||!text(r.description,1500)||!whole(r.total_minutes,240)||!whole(r.servings,30)
@@ -158,10 +186,10 @@ export function normalizeReceptApi(value:unknown, slug:string, expiresAt:string)
     ||!Array.isArray(r.ingredients)||r.ingredients.length<2||r.ingredients.length>40
     ||!Array.isArray(r.steps)||r.steps.length<2||r.steps.length>40
     ||!Array.isArray(r.tags)||r.tags.length>40||!r.tags.every(tag=>text(tag,100))) return
-  const dishGroup=externalDishGroup(slug,r.title)
-  const category=planningCatalog.find(entry=>entry.dishGroup===dishGroup)?.recipe.category
+  const knownGroup=externalDishGroup(slug,r.title)
+  const knownCategory=knownGroup?categoriesByGroup.get(knownGroup):undefined
   const reported=allergenKeys(r.allergens)
-  if(!dishGroup||!category||!reported) return
+  if((!knownCategory&&!allowUncatalogued)||!reported) return
   const ingredients:Ingredient[]=[]
   const seasonings=new Set<string>()
   for(const item of r.ingredients){
@@ -204,6 +232,15 @@ export function normalizeReceptApi(value:unknown, slug:string, expiresAt:string)
     if(/räk|mussl|kräft|krabb|hummer/.test(name)) return ['Skaldjur']
     return []
   }))
+  const explicitVegetarian=r.tags.some(tag=>['vegetariskt','vegetarisk','veganskt','vegansk'].includes(canonical(tag)))
+    && ingredients.every(ingredient=>vegetarianIngredients.has(priceKey(ingredient.name)))
+  // Unknown dishes must have a single recognized animal category or positive
+  // vegetarian evidence. A contradictory ingredient/allergen blocks approval.
+  const category=knownCategory??(animalGroups.size===1?[...animalGroups][0]:
+    animalGroups.size===0&&explicitVegetarian?'Vegetariskt':undefined)
+  const dishGroup=knownGroup??(category?newDishGroup(category,ingredients):undefined)
+  if(!category||!dishGroup||(!knownGroup&&reported.some(key=>
+    key==='fisk'&&category!=='Fisk'||key==='skaldjur'&&category!=='Skaldjur'))) return
   if(category==='Vegetariskt'?animalGroups.size>0||reported.some(key=>key==='fisk'||key==='skaldjur'):
     animalGroups.size!==1||!animalGroups.has(category)) return
   const steps=r.steps.map(step=>object(step).text)
@@ -267,18 +304,22 @@ export function receptApiClient(key:string,reserve:(pool:Pool)=>Promise<boolean>
           const {slug,title,total_minutes}=object(row)
           if(typeof slug!=='string'||!slugPattern.test(slug)||typeof title!=='string') return []
           const group=externalDishGroup(slug,title)
-          return group&&(!search||search.acceptListing(group,title,total_minutes))?[{slug,group}]:[]
+          return (group||plan?.allowUncatalogued)&&(!search||search.acceptListing(group,title,total_minutes))?[{slug,group}]:[]
         })
+        plan?.onEligibleListings?.(candidates.length)
         const offset=search?Math.floor(random()*candidates.length):0
+        let pageDetails=0
         for(const {slug,group} of [...candidates.slice(offset),...candidates.slice(0,offset)]){
-          if(tried.has(slug)||groups.has(group)) continue
+          if(tried.has(slug)||(group&&groups.has(group))) continue
           tried.add(slug)
+          pageDetails++
           try {
             const detail=await get('recipes/'+slug,'plan')
-            const recipe=normalizeReceptApi(detail.data,slug,expiresAt)
-            if(recipe?.dishGroup===group&&(!search||search.acceptRecipe(recipe))){
+            const recipe=normalizeReceptApi(detail.data,slug,expiresAt,plan?.allowUncatalogued)
+            if(recipe?.dishGroup&&(!group||recipe.dishGroup===group)&&!groups.has(recipe.dishGroup)
+              &&(!search||search.acceptRecipe(recipe))){
               recipes.push(recipe)
-              groups.add(group)
+              groups.add(recipe.dishGroup)
             }
           } catch(error) {
             if(error instanceof ReceptApiError&&error.status===410) await onGone(slug)
@@ -286,6 +327,7 @@ export function receptApiClient(key:string,reserve:(pool:Pool)=>Promise<boolean>
             else break search
           }
           if(tried.size===6) break search
+          if(plan?.allowUncatalogued&&pageDetails===2) break
         }
         if(!search&&recipes.length) break
       }

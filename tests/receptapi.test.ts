@@ -192,3 +192,23 @@ it('behåller redan godkända kandidater om den andra sökningen tillfälligt ne
   expect(recipes.map(recipe=>recipe.external?.slug)).toEqual([slug])
   expect(send).toHaveBeenCalledTimes(3)
 })
+
+it('klassificerar en okänd provrätt enbart med granskade entydiga ingredienser och bevarar identiteten vid namnbyte',()=>{
+  const variant={...record,title:'Söndagsplåten enligt Anna'}
+  expect(normalizeReceptApi(variant,slug,expires())).toBeUndefined()
+  const accepted=normalizeReceptApi(variant,slug,expires(),true)!
+  expect(accepted.category).toBe('Kyckling')
+  expect(accepted.dishGroup).toMatch(/^ext-/)
+  const renamed={...variant,slug:'annan-url',title:'Vår familjs kycklingplåt',ingredients:[...variant.ingredients].reverse()}
+  expect(normalizeReceptApi(renamed,renamed.slug,expires(),true)?.dishGroup).toBe(accepted.dishGroup)
+  expect(normalizeReceptApi({...variant,allergens:['fisk']},slug,expires(),true)).toBeUndefined()
+  expect(normalizeReceptApi({...variant,ingredients:[...variant.ingredients,{
+    amount:100,unit:'g',ingredient:{name_sv:'Nötfärs',category:'kott',allergens:[]},
+  }]},slug,expires(),true)).toBeUndefined()
+  expect(normalizeReceptApi({...variant,ingredients:[variant.ingredients[1],{
+    amount:100,unit:'g',ingredient:{name_sv:'Tomat',category:'frukt',allergens:[]},
+  }]},slug,expires(),true)).toBeUndefined()
+  const plan=planRecipes({settings:defaults,preferences:[],history:new Set([accepted.dishGroup!]),favorites:new Set(),
+    slots:[{day:0,slot:0}],external:[accepted],random:()=>0})
+  expect(plan.some(({recipe})=>recipe.external)).toBe(false)
+})
