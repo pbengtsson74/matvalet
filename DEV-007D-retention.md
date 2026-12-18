@@ -76,3 +76,27 @@ utanför staging i Pages-committen och sex publika kontrollsummor matchade.
 
 **GO för fortsatt stagingtest. NO-GO för produktionsaktivering** eftersom ett
 användbart utbud med standardinställningarna ännu saknar verifiering.
+
+## Hushållsanpassat urval före detaljanrop
+
+I det tidigare provet spärrade fiskregeln laxpastan, 40-minutersgränsen
+spärrade pannkakorna (45 minuter) och den granskade riskmarkeringen för
+soja i stekfläsket spärrade raggmunken via regeln för bönor.
+[ReceptAPI:s OpenAPI-specifikation](https://receptapi.se/openapi.json) listar
+fritext, kategori, tagg, ingrediens och sidindelning. Maximal tillagningstid,
+hushållsregler och historik filtreras lokalt. Listtiden och rättgruppen
+kontrolleras före detaljanrop. Okända ingredienser och allergener kontrolleras
+fortfarande med hela receptet. Söktermerna hämtas ur en fast lista och
+roteras mellan veckor. Urvalet tar hänsyn till vilka kategorier som kan
+erbjudas, och prioriterar hushållets ofta valda kategorier när de är möjliga.
+
+Stagingprovet med standardinställningarna gav 0 externa och 8 interna
+förslag. De två listanropen gav 19 respektive 11 träffar med HTTP 200.
+Ingen träff passerade till detaljhämtning. Inget sparades från provet.
+Vecka 53 hade fortfarande sina åtta katalogförslag efteråt. 182 tester,
+typkontroll och lint passerade.
+
+**NO-GO för produktionsaktivering som huvudsaklig källa.** Förfiltret
+begränsar kostnaden vid noll användbara recept. Ett större granskat utbud
+av recept som klarar standardinställningarna återstår att visa.
+[Stagingprov](https://github.com/pbengtsson74/matvalet-db-backup/actions/runs/50299286675)
