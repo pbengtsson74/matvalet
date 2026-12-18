@@ -86,3 +86,26 @@ it('avbryter vid kvot, timeout eller tjänstefel och rapporterar 410 för rensni
   expect(await receptApiClient('mock',async()=>true,withdraw).recipes(1,()=>0,gone)).toEqual([])
   expect(gone).toHaveBeenCalledWith(slug)
 })
+
+it('provar en avgränsad sökning när breda träffar saknar rättgrupp och prioriterar det godkända receptet',async()=>{
+  const send=vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(envelope([{slug:'okand-ratt',title:'Okänd rätt'}]))
+    .mockResolvedValueOnce(envelope([record]))
+    .mockResolvedValueOnce(envelope(record))
+  const reserve=vi.fn(async()=>true)
+  const external=await receptApiClient('mock',reserve,send).recipes(21,()=>0)
+  expect(send.mock.calls.map(([url])=>new URL(String(url)).searchParams.get('q')))
+    .toEqual(['pasta','korvstroganoff',null])
+  expect(reserve).toHaveBeenCalledTimes(3)
+  const planned=planRecipes({
+    settings:defaults,preferences:[],history:new Set(),favorites:new Set(),external,
+    slots:[{day:0,slot:0},{day:0,slot:1}],random:()=>0,
+  })
+  expect(planned.map(({recipe})=>recipe.external?.slug??null)).toEqual([slug,null])
+})
+
+it('avslutar efter två listanrop om båda saknar kända rättgrupper',async()=>{
+  const send=vi.fn<typeof fetch>().mockImplementation(async()=>envelope([]))
+  expect(await receptApiClient('mock',async()=>true,send).recipes(21,()=>0)).toEqual([])
+  expect(send).toHaveBeenCalledTimes(2)
+})

@@ -164,20 +164,22 @@ export function planRecipes({
     if(!candidates.length) return false
     const score=(r:typeof candidates[number])=>{
       const main=canonical(r.ingredients[0]?.name??r.category)
-      return (r.external?20:0) + random()*6 + (limits?.preferences[r.category]==='often'?2:0) + (favorites.has(r.dishGroup)?0.8:0) + (settings.budget&&r.price<=35?0.6:0)
+      return random()*6 + (limits?.preferences[r.category]==='often'?2:0) + (favorites.has(r.dishGroup)?0.8:0) + (settings.budget&&r.price<=35?0.6:0)
         - picked.reduce((sum,p)=>sum+(p.recipe.category===r.category?0.35:0)
           +(p.day===slot.day&&p.recipe.category===r.category?2:0)
           +(canonical(p.recipe.ingredients[0]?.name??p.recipe.category)===main?0.7:0),0)
     }
     const bestInCategory=new Map<string,{recipe:typeof candidates[number];score:number}>()
+    const priority = (a:{recipe:typeof candidates[number];score:number},b:{recipe:typeof candidates[number];score:number})=>
+      Number(Boolean(b.recipe.external))-Number(Boolean(a.recipe.external)) || b.score-a.score
     for(const recipe of candidates){
-      const value=score(recipe)
+      const option={recipe,score:score(recipe)}
       const best=bestInCategory.get(recipe.category)
-      if(!best||value>best.score) bestInCategory.set(recipe.category,{recipe,score:value})
+      if(!best||priority(option,best)<0) bestInCategory.set(recipe.category,option)
     }
     const stateKey=JSON.stringify([index,previous.map(meal=>[meal.date,meal.category]).sort()])
     if(failed.has(stateKey)) return false
-    for(const {recipe} of [...bestInCategory.values()].sort((a,b)=>b.score-a.score)){
+    for(const {recipe} of [...bestInCategory.values()].sort(priority)){
       used.add(recipe.dishGroup)
       placed.push({...slot,recipe})
       if(place(index+1)) return true

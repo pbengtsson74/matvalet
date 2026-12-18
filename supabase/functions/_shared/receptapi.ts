@@ -114,12 +114,19 @@ export function receptApiClient(key:string,reserve:(pool:Pool)=>Promise<boolean>
       const term=searches[Math.floor(random()*searches.length)]
       const cached=await cache?.read(term)
       if(cached?.length) return cached
-      const list=await get('recipes?'+new URLSearchParams({category:'huvudratt',q:term,limit:'35'}),'plan')
-      if(!Array.isArray(list.data)) throw new ReceptApiError(502)
-      const slugs=new Set<string>()
-      for(const row of list.data){
-        const {slug,title}=object(row)
-        if(typeof slug==='string'&&slugPattern.test(slug)&&typeof title==='string'&&dishGroupOf({name:title})) slugs.add(slug)
+      const slugs = new Set<string>()
+      // The first page of a broad search can contain no catalogued titles.
+      // One focused search gives those weeks a second chance within the quota.
+      const focused = ['korvstroganoff','citronkyckling']
+      const terms = [term, focused[Math.floor(random()*focused.length)]]
+      for(const query of terms) {
+        const list=await get('recipes?'+new URLSearchParams({category:'huvudratt',q:query,limit:'35'}),'plan')
+        if(!Array.isArray(list.data)) throw new ReceptApiError(502)
+        for(const row of list.data){
+          const {slug,title}=object(row)
+          if(typeof slug==='string'&&slugPattern.test(slug)&&typeof title==='string'&&dishGroupOf({name:title})) slugs.add(slug)
+        }
+        if(slugs.size) break
       }
       const expiresAt=new Date(Date.now()+days*86400000).toISOString()
       const recipes:Recipe[]=[]
