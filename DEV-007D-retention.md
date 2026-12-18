@@ -100,3 +100,49 @@ typkontroll och lint passerade.
 begränsar kostnaden vid noll användbara recept. Ett större granskat utbud
 av recept som klarar standardinställningarna återstår att visa.
 [Stagingprov](https://github.com/pbengtsson74/matvalet-db-backup/actions/runs/50299286675)
+
+## Avslutande utvärdering för v2.0.0
+
+Bas `e9b986e`. Kandidat `0633a40` provar okända titlar enbart i en
+tillfällig stagingrutt. Ingredienser, mängder, prisunderlag och allergener
+måste fortfarande kunna valideras. En okänd rätt kräver en entydigt
+klassificerad animalisk råvara eller positiv vegetarisk märkning med
+granskade ingredienser. Kombinationen av kategori och normaliserad
+ingrediensuppsättning ger samma identitet vid byte av titel, artikel-ID
+eller ingrediensordning. En entydigt identisk intern rätt använder sin
+befintliga grupp. Närliggande recept med olika ingrediensuppsättning är
+fortfarande svåra att identifiera som samma rätt. Ingen försöksdata sparades
+och stagingfunktionen återställdes till `e9b986e` efter provet.
+
+| Steg | Uppmätt utfall |
+|---|---:|
+| Listträffar från fyra sökningar i tre kategorier | 76 |
+| Känd rättgrupp bland listträffarna | 0 |
+| Efter provets listfilter med okända titlar tillåtna | 41 |
+| Detaljsvar i det avgränsade urvalet, två per lista | 8 |
+| Klarade full validering med respektive utan krav på känd grupp | 0 / 0 |
+| Användbara externa recept med standardinställningarna | 0 |
+| Externa / interna planeringsförslag i två syntetiska planeringar | 0 / 16 |
+
+Tolv kvotdebiterade anrop, fyra listor och åtta detaljer. Alla gav HTTP 200.
+Urvalet var stratifierat per söksida och är ingen uppskattning av hela
+leverantörens katalog. Ingen kandidat nådde hushållets slutfilter.
+[Stagingprov](https://github.com/pbengtsson74/matvalet-db-backup/actions/runs/50301742809)
+
+Stekfläskets granskade riskmarkering för soja hamnar i samma nyckelmängd
+som faktiska ingredienser. Klassificeringen härleder sedan bönor från soja.
+SQL sammanför dessutom hushållets uteslutningar, personliga undvikanden och
+allergier till en textarray. En ändring i enbart klienten eller adaptern
+skulle därför lämna databasen inkonsekvent eller försvaga skyddet för
+personer som lagt soja i en uteslutningslista. Ingen sådan ändring gjordes.
+En säker senare lösning behöver skilja på verifierade ingredienser,
+allergenrisker, preferenser och explicita allergier genom hela flödet,
+med konservativ tolkning av befintliga inställningar.
+
+183 tester passerade samt typkontroll och lint. Vecka 53 har fortfarande
+sina åtta katalogförslag och noll externa recept. Produktionsmiljön och
+PR #7 har lämnats oförändrade.
+[Vecka 53](https://github.com/pbengtsson74/matvalet-db-backup/actions/runs/50235704900/attempts/5)
+
+**NO-GO i v2.0.0.** Behåll den interna katalogen och skjut upp
+ReceptAPI-aktivering. Avsluta denna optimeringsomgång.
