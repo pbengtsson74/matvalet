@@ -22,6 +22,32 @@ const allergens: Record<string,string[]> = {
   selleri:['selleri'], senap:['senap'], sesam:['sesam'], svaveldioxid:['sulfiter'], lupin:['lupin','baljväxter'],
 }
 const searches=['pasta','kyckling','potatis','gryta','lax','ris','lins','färs','soppa','gratäng']
+const focusedSearches=['korvstroganoff','pannkakor','laxpasta med spenat','raggmunk']
+const reviewedTitles: Record<string, [string,string]> = {
+  'morfars-pannkakor':['Morfars pannkakor','Tunna pannkakor'],
+  'laxpasta-med-spenat-och-citron':['Laxpasta med spenat och citron','Laxpasta med spenat'],
+  'raggmunk-med-flask':['Raggmunk med fläsk','Raggmunk med bacon och äpple'],
+}
+function externalDishGroup(slug:string,title:string) {
+  const reviewed=Object.hasOwn(reviewedTitles,slug)?reviewedTitles[slug]:undefined
+  return dishGroupOf({name:reviewed&&canonical(reviewed[0])===canonical(title)?reviewed[1]:title})
+}
+const exactUnits: Record<string,[string,number]> = {
+  gram:['g',1], kilogram:['kg',1], hekto:['g',100], hg:['g',100],
+  milliliter:['ml',1], centiliter:['cl',1], deciliter:['dl',1], liter:['l',1],
+  tesked:['tsk',1], teskedar:['tsk',1], matsked:['msk',1], matskedar:['msk',1],
+  kryddmått:['ml',1], krm:['ml',1], styck:['st',1], stycken:['st',1],
+}
+const countNames: Record<string,string[]> = {
+  citron:['citron','citroner'], tomat:['tomat','tomater'], ägg:['ägg'],
+  rödlök:['rödlök','rödlökar'], morot:['morot','morötter'], potatis:['potatis','potatisar'],
+  lök:['gul lök','gula lökar'], purjolök:['purjolök','purjolökar'], gurka:['gurka','gurkor'],
+}
+const amountlessSeasonings: Record<string,string[]> = {
+  salt:['salt'], peppar:['peppar','svartpeppar','vitpeppar'], svartpeppar:['svartpeppar'],
+  vitpeppar:['vitpeppar'], 'salt och peppar':['salt','peppar','svartpeppar','vitpeppar'],
+  oregano:['oregano'], timjan:['timjan'], dill:['dill'], persilja:['persilja'],
+}
 type Json = Record<string,unknown>
 const object=(value:unknown):Json => value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Json:{}
 const text=(value:unknown,max:number):value is string =>
@@ -37,6 +63,35 @@ function allergenKeys(value:unknown) {
   if(!Array.isArray(value)||value.some(key=>typeof key!=='string'||!Object.hasOwn(allergens,key))) return
   return value.flatMap(key=>allergens[key])
 }
+function formatAmount(value:unknown) {
+  if(typeof value==='number') return value
+  if(typeof value==='string'&&/^\d+(?:[.,]\d+)?$/.test(value.trim())) return Number(value.trim().replace(',','.'))
+  return NaN
+}
+function normalizeMeasure(row:Json,name:string) {
+  let amount=formatAmount(row.amount)
+  if(!Number.isFinite(amount)||amount<=0) return
+  const raw=typeof row.raw_text==='string'?canonical(row.raw_text):''
+  let unit=typeof row.unit==='string'?canonical(row.unit).replace(/\.$/,''):''
+  if(!unit&&row.unit==null&&Object.hasOwn(countNames,name)) {
+    const counted=raw.match(/^(\d+(?:[.,]\d+)?|\d+ \d+\/\d+|\d+\/\d+) (?:stora? )?(.+)$/)
+    if(counted&&countNames[name].includes(counted[2])) {
+      const match=counted[1].match(/^(?:(\d+) )?(\d+)\/(\d+)$/)
+      const stated=match?Number(match[1]??0)+Number(match[2])/Number(match[3]):formatAmount(counted[1])
+      if(stated===amount) unit='st'
+    }
+  }
+  if(name==='vitlök'&&/^(?:klyfta|klyftor)$/.test(unit)) unit='st'
+  // Convert a package only when the source explicitly states weight per package.
+  if((unit==='burk'||unit==='förpackning')&&Number.isInteger(amount)) {
+    const pack=raw.match(/^(\d+) (?:burk(?:ar)?|förpackning(?:ar)?) [^(]+ \(à (\d+(?:[.,]\d+)?) (g|kg)\)$/)
+    if(pack&&Number(pack[1])===amount) return {amount:amount*formatAmount(pack[2]),unit:pack[3]}
+  }
+  const normalized=Object.hasOwn(exactUnits,unit)?exactUnits[unit]:[unit,1] as const
+  amount*=normalized[1]
+  return units.includes(normalized[0])?{amount,unit:normalized[0]}:undefined
+}
+
 export function normalizeReceptApi(value:unknown, slug:string, expiresAt:string):Recipe|undefined {
   const r=object(value), source=object(r.source)
   if(!slugPattern.test(slug)||r.slug!==slug||r.category!=='huvudratt'||r.text_status!=='rewritten'
@@ -45,23 +100,42 @@ export function normalizeReceptApi(value:unknown, slug:string, expiresAt:string)
     ||!Array.isArray(r.ingredients)||r.ingredients.length<2||r.ingredients.length>40
     ||!Array.isArray(r.steps)||r.steps.length<2||r.steps.length>40
     ||!Array.isArray(r.tags)||r.tags.length>40||!r.tags.every(tag=>text(tag,100))) return
-  const dishGroup=dishGroupOf({name:r.title})
+  const dishGroup=externalDishGroup(slug,r.title)
   const category=planningCatalog.find(entry=>entry.dishGroup===dishGroup)?.recipe.category
   const reported=allergenKeys(r.allergens)
   if(!dishGroup||!category||!reported) return
   const ingredients:Ingredient[]=[]
+  const seasonings=new Set<string>()
   for(const item of r.ingredients){
     const row=object(item), ingredient=object(row.ingredient)
     const keys=allergenKeys(ingredient.allergens)
     if(!keys||!text(ingredient.name_sv,120)||typeof ingredient.category!=='string'
-      ||!Object.hasOwn(foodGroups,ingredient.category)||typeof row.unit!=='string'
-      ||typeof row.amount!=='number'||!Number.isFinite(row.amount)||row.amount<=0) return
-    const unit=({liter:'l',styck:'st',stycken:'st'} as Record<string,string>)[canonical(row.unit)]??canonical(row.unit)
-    const amount=rounded(row.amount*4/r.servings)
-    if(!units.includes(unit)||amount<=0||amount>10000) return
-    ingredients.push({name:ingredient.name_sv,amount,unit,group:foodGroups[ingredient.category]})
+      ||!Object.hasOwn(foodGroups,ingredient.category)) return
+    const name=canonical(ingredient.name_sv)
+    const raw=typeof row.raw_text==='string'?canonical(row.raw_text):''
+    const imprecise=row.amount==null&&row.unit==null
+      ||row.unit==='nypa'&&Number.isInteger(row.amount)&&Number(row.amount)>0
+    if(imprecise&&Object.hasOwn(amountlessSeasonings,name)) {
+      // Only accept the reviewed seasoning on its own, with an optional taste note.
+      const phrase=raw.replace(/^\d+ nyp(?:a|or) /,'').replace(/ efter smak$/,'')
+      const seasoning=phrase==='salt och svartpeppar'&&name==='salt och peppar'?'salt och svartpeppar':name
+      if(phrase===seasoning) {
+        seasonings.add(seasoning)
+        reported.push(...keys,...amountlessSeasonings[name])
+        continue
+      }
+    }
+    const measure=normalizeMeasure(row,name)
+    if(!measure) return
+    const amount=rounded(measure.amount*4/r.servings)
+    if(amount<=0||amount>10000) return
+    const ingredientName=name==='lök'&&measure.unit==='st'&&row.unit==null?'gul lök':
+      name==='majskorn'?'majs':name==='champinjon'?'champinjoner':
+      name==='lingon'&&/^[\d.,/ ]+ dl rårörda lingon$/.test(raw)?'rårörda lingon':ingredient.name_sv
+    ingredients.push({name:ingredientName,amount,unit:measure.unit,group:foodGroups[ingredient.category]})
     reported.push(...keys)
   }
+  if(ingredients.length<2) return
   if(allergenReview(ingredients).unknown.length||ingredients.some(i=>!hasInternalPrice(i))) return
   const animalGroups=new Set(ingredients.flatMap(i=>{
     const name=canonical(i.name)
@@ -79,7 +153,7 @@ export function normalizeReceptApi(value:unknown, slug:string, expiresAt:string)
   const recipe=priceRecipe({
     name:r.title,description:r.description,minutes:r.total_minutes,portions:4,price:0,ingredients,steps,
     category,tags:r.tags,lunchbox:null,dishGroup,
-    external:{slug,expiresAt,source:{name:source.name,url:source.url},attribution:receptApiAttribution,allergens:[]},
+    external:{slug,expiresAt,source:{name:source.name,url:source.url},attribution:receptApiAttribution,allergens:[],...(seasonings.size?{seasonings:[...seasonings]}:{})},
   })
   recipe.external!.allergens=[...new Set([...reported,...classifyRestrictions(recipe).keys])].sort()
   return recipe
@@ -111,35 +185,34 @@ export function receptApiClient(key:string,reserve:(pool:Pool)=>Promise<boolean>
   }
   return {
     async recipes(days:number, random=Math.random,onGone:(slug:string)=>Promise<void>=async()=>{},cache?:RecipeCache) {
-      const term=searches[Math.floor(random()*searches.length)]
+      const term=focusedSearches[Math.floor(random()*focusedSearches.length)]
       const cached=await cache?.read(term)
       if(cached?.length) return cached
-      const slugs = new Set<string>()
-      // The first page of a broad search can contain no catalogued titles.
-      // One focused search gives those weeks a second chance within the quota.
-      const focused = ['korvstroganoff','citronkyckling']
-      const terms = [term, focused[Math.floor(random()*focused.length)]]
-      for(const query of terms) {
+      const fallbackTerm=searches[Math.floor(random()*searches.length)]
+      const tried=new Set<string>()
+      const recipes:Recipe[]=[]
+      const expiresAt=new Date(Date.now()+days*86400000).toISOString()
+      // Two list pages and six distinct details at most. A failed detail call
+      // ends the search, except for 410 which must be handed to retention.
+      search: for(const query of [term,fallbackTerm]) {
         const list=await get('recipes?'+new URLSearchParams({category:'huvudratt',q:query,limit:'35'}),'plan')
         if(!Array.isArray(list.data)) throw new ReceptApiError(502)
         for(const row of list.data){
           const {slug,title}=object(row)
-          if(typeof slug==='string'&&slugPattern.test(slug)&&typeof title==='string'&&dishGroupOf({name:title})) slugs.add(slug)
+          if(typeof slug!=='string'||!slugPattern.test(slug)||typeof title!=='string'||!externalDishGroup(slug,title)||tried.has(slug)) continue
+          tried.add(slug)
+          try {
+            const detail=await get('recipes/'+slug,'plan')
+            const recipe=normalizeReceptApi(detail.data,slug,expiresAt)
+            if(recipe) recipes.push(recipe)
+          } catch(error) {
+            if(error instanceof ReceptApiError&&error.status===410) await onGone(slug)
+            else if(error instanceof ReceptApiError&&error.status===401) throw error
+            else break search
+          }
+          if(tried.size===6) break search
         }
-        if(slugs.size) break
-      }
-      const expiresAt=new Date(Date.now()+days*86400000).toISOString()
-      const recipes:Recipe[]=[]
-      for(const slug of [...slugs].slice(0,6)){
-        try {
-          const detail=await get('recipes/'+slug,'plan')
-          const recipe=normalizeReceptApi(detail.data,slug,expiresAt)
-          if(recipe) recipes.push(recipe)
-        } catch(error) {
-          if(error instanceof ReceptApiError&&error.status===410) {await onGone(slug);continue}
-          if(error instanceof ReceptApiError&&error.status===401) throw error
-          break
-        }
+        if(recipes.length) break
       }
       if(recipes.length) await cache?.write(term,recipes)
       return recipes

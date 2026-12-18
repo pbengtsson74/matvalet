@@ -4,7 +4,7 @@ export const groups = ['Frukt och grönt', 'Kött och chark', 'Mejeri och ägg',
 export const units = ['g', 'kg', 'ml', 'cl', 'dl', 'l', 'tsk', 'msk', 'st']
 export const categories = ['Kyckling', 'Vegetariskt', 'Fläsk', 'Nöt', 'Fisk', 'Skaldjur']
 export interface Ingredient { name: string; amount: number; unit: string; group: string }
-export interface Recipe { external?: { slug:string; expiresAt:string; source:{name:string;url:string}; attribution:string; allergens:string[] }; externalUnavailable?: boolean; dishGroup?: string; catalogId?: string; catalogVersion?: number; name: string; description: string; minutes: number; portions: number; price: number; pricing?: RecipePricing; ingredients: Ingredient[]; steps: string[]; lunchbox: boolean|null; category: string; tags: string[] }
+export interface Recipe { external?: { slug:string; expiresAt:string; source:{name:string;url:string}; attribution:string; allergens:string[]; seasonings?:string[] }; externalUnavailable?: boolean; dishGroup?: string; catalogId?: string; catalogVersion?: number; name: string; description: string; minutes: number; portions: number; price: number; pricing?: RecipePricing; ingredients: Ingredient[]; steps: string[]; lunchbox: boolean|null; category: string; tags: string[] }
 export interface Settings { maxPerPortion?: number; days: number[]; options: number; dinner: number; boxes: number; minutes: number; budget: boolean; exclude: string[]; avoidWeeks: number; release: number; ai: boolean }
 export interface Preferences { avoid: string[]; allergies: string[]; favorites: string[] }
 export const defaults: Settings = { days: [0,1,2,3], options: 3, dinner: 2, boxes: 2, minutes: 40, budget: true, exclude: ['fisk','skaldjur','bönor'], avoidWeeks: 3, release: 4, ai: true }

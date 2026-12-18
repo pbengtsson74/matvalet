@@ -56,7 +56,7 @@ it('debiterar varje anrop, använder officiella vägar och skickar endast fasta 
     expect(parsed.origin).toBe('https://receptapi.se')
     if(parsed.pathname.endsWith('/removed')) return envelope([{slug}])
     if(parsed.pathname.endsWith('/recipes')) {
-      expect([...parsed.searchParams]).toEqual([['category','huvudratt'],['q','pasta'],['limit','35']])
+      expect([...parsed.searchParams]).toEqual([['category','huvudratt'],['q','korvstroganoff'],['limit','35']])
       return envelope([record,record])
     }
     expect(parsed.pathname).toBe('/api/v1/recipes/'+slug)
@@ -82,12 +82,12 @@ it('avbryter vid kvot, timeout eller tjänstefel och rapporterar 410 för rensni
   const timedOut=vi.fn<typeof fetch>(async()=>{throw new DOMException('Deadline','TimeoutError')})
   await expect(receptApiClient('mock',async()=>true,timedOut).recipes(1)).rejects.toMatchObject({name:'TimeoutError'})
   const gone=vi.fn(async()=>{})
-  const withdraw=vi.fn<typeof fetch>().mockResolvedValueOnce(envelope([record])).mockResolvedValueOnce(new Response(null,{status:410}))
+  const withdraw=vi.fn<typeof fetch>().mockResolvedValueOnce(envelope([record])).mockResolvedValueOnce(new Response(null,{status:410})).mockResolvedValueOnce(envelope([]))
   expect(await receptApiClient('mock',async()=>true,withdraw).recipes(1,()=>0,gone)).toEqual([])
   expect(gone).toHaveBeenCalledWith(slug)
 })
 
-it('provar en avgränsad sökning när breda träffar saknar rättgrupp och prioriterar det godkända receptet',async()=>{
+it('provar en andra begränsad sökning när första sidan saknar rättgrupp och prioriterar det godkända receptet',async()=>{
   const send=vi.fn<typeof fetch>()
     .mockResolvedValueOnce(envelope([{slug:'okand-ratt',title:'Okänd rätt'}]))
     .mockResolvedValueOnce(envelope([record]))
@@ -95,7 +95,7 @@ it('provar en avgränsad sökning när breda träffar saknar rättgrupp och prio
   const reserve=vi.fn(async()=>true)
   const external=await receptApiClient('mock',reserve,send).recipes(21,()=>0)
   expect(send.mock.calls.map(([url])=>new URL(String(url)).searchParams.get('q')))
-    .toEqual(['pasta','korvstroganoff',null])
+    .toEqual(['korvstroganoff','pasta',null])
   expect(reserve).toHaveBeenCalledTimes(3)
   const planned=planRecipes({
     settings:defaults,preferences:[],history:new Set(),favorites:new Set(),external,
@@ -108,4 +108,31 @@ it('avslutar efter två listanrop om båda saknar kända rättgrupper',async()=>
   const send=vi.fn<typeof fetch>().mockImplementation(async()=>envelope([]))
   expect(await receptApiClient('mock',async()=>true,send).recipes(21,()=>0)).toEqual([])
   expect(send).toHaveBeenCalledTimes(2)
+})
+
+it('normaliserar tydliga enheter, antal och förpackningsvikt utan att tilldela kryddor en mängd',()=>{
+  const ingredient=(name_sv:string,category='frukt_gront')=>({name_sv,category,allergens:[]})
+  const ingredients=[
+    {...record.ingredients[0],amount:'0,3',unit:'kilogram'},
+    {amount:2,unit:null,raw_text:'2 stora potatisar',ingredient:ingredient('Potatis')},
+    {amount:1,unit:'burk',raw_text:'1 burk majskorn (à 340 g)',ingredient:ingredient('Majskorn','skafferi')},
+    {amount:null,unit:null,raw_text:'salt',ingredient:ingredient('Salt','skafferi')},
+    {amount:1,unit:'nypa',raw_text:'1 nypa svartpeppar',ingredient:ingredient('Svartpeppar','krydda')},
+  ]
+  const normalized=normalizeReceptApi({...record,ingredients},slug,expires())!
+  expect(normalized.ingredients.map(({amount,unit})=>[amount,unit])).toEqual([[0.6,'kg'],[4,'st'],[680,'g']])
+  expect(normalized.external?.seasonings).toEqual(['salt','svartpeppar'])
+  expect(normalized.external?.allergens).toEqual(expect.arrayContaining(['salt','svartpeppar']))
+  for(const unsafe of [
+    {...ingredients[1],raw_text:'2 paket potatis'},
+    {...ingredients[1],amount:null,raw_text:'potatis efter smak'},
+    {...ingredients[2],raw_text:'1 burk majskorn'},
+    {...ingredients[3],raw_text:'salt och sellerisalt'},
+    {...ingredients[3],ingredient:{...ingredients[3].ingredient,allergens:null}},
+    {...ingredients[0],amount:1,unit:'port'},
+  ]) {
+    expect(normalizeReceptApi({...record,ingredients:[...ingredients.slice(0,3),unsafe]},slug,expires())).toBeUndefined()
+  }
+  expect(planRecipes({settings:{...defaults,exclude:['svartpeppar']},preferences:[],history:new Set(),favorites:new Set(),
+    external:[normalized],slots:[{day:0,slot:0}],random:()=>0}).some(p=>p.recipe.external)).toBe(false)
 })

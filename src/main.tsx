@@ -404,7 +404,8 @@ function RecipeDialog({p,initial,state,busy,run,close}: {p:Proposal;initial:numb
     <label className="portion-control">Portioner<input type="number" min={1} max={30} value={portions} onChange={e=>setPortions(Math.max(1,Math.min(30,Number(e.target.value))))}/></label>
     <h3>Ingredienser</h3>
     <p className="allergy-note">{p.recipe.external?'Allergener är beräknade automatiskt och kan vara fel. Kontrollera alltid förpackningen.':'Recepten kan innehålla allergener. Kontrollera alltid ingredienser och produktmärkning.'}</p>
-    <ul className="ingredients">{scale(p.recipe,portions).map((i,index)=><li key={index}><span>{i.name}</span><strong>{fmt.format(i.amount)} {i.unit}</strong></li>)}</ul>
+    <ul className="ingredients">{scale(p.recipe,portions).map((i,index)=><li key={index}><span>{i.name}</span><strong>{fmt.format(i.amount)} {i.unit}</strong></li>)}
+      {p.recipe.external?.seasonings?.map(name=><li key={name}><span>{name}</span><strong>Ingen exakt mängd</strong></li>)}</ul>
     {winner&&weekOpen&&portions!==winner.portions&&<button className="secondary" disabled={busy} onClick={()=>setSaving(true)}>Spara {portions} portioner till matsedeln</button>}
     {saving&&<div className="inline-confirm"><p>Handlingslistan räknas om för hela familjen.</p><button className="primary" disabled={busy} onClick={async()=>{if(await run('portions',{day:p.day,proposal:p.id,expected:p.id,portions,confirmed:true})) setSaving(false)}}>Bekräfta</button><button className="text-button" onClick={()=>setSaving(false)}>Avbryt</button></div>}
     <h3>Gör så här</h3><ol className="cooking-steps">{p.recipe.steps.map((s,i)=><li key={i}>{s}</li>)}</ol>

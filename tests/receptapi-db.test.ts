@@ -45,7 +45,8 @@ it('skyddar mot borttagna recept och bevarar historiken som en sammanfattning',a
   const recipe=normalizeReceptApi({slug,title:base.name,description:'Exempel',servings:4,total_minutes:35,
     category:'huvudratt',text_status:'rewritten',source:{name:'Exempel',url:'https://example.test/recept'},tags:[],
     allergens:[],ingredients:[{amount:600,unit:'g',ingredient:{name_sv:'Kycklingfilé',category:'kott_chark',allergens:[]}},
-      {amount:800,unit:'g',ingredient:{name_sv:'Potatis',category:'frukt_gront',allergens:[]}}],
+      {amount:800,unit:'g',ingredient:{name_sv:'Potatis',category:'frukt_gront',allergens:[]}},
+      {amount:null,unit:null,raw_text:'vitpeppar',ingredient:{name_sv:'Vitpeppar',category:'krydda',allergens:[]}}],
     steps:[{text:'Skär potatis.'},{text:'Tillaga kyckling och potatis.'}]},slug,new Date(Date.now()+86400000).toISOString())!
   expect(recipe).toBeDefined()
   await service('select public.mat_receptapi_cache_write($1,$2,6) value',['kyckling',JSON.stringify([recipe])])
@@ -56,11 +57,18 @@ it('skyddar mot borttagna recept och bevarar historiken som en sammanfattning',a
   const live=await read<Snapshot>(db,owner,start)
   const offer=live.proposals.find(p=>p.recipe.external)!
   expect(offer.recipe.external?.source.name).toBe('Exempel')
+  expect(offer.recipe.external?.seasonings).toEqual(['vitpeppar'])
+  await rpc(db,owner,'preferences',{name:'Ägare',preferences:{avoid:['vitpeppar'],allergies:[],favorites:[]}})
+  await expect(rpc(db,owner,'vote',{start,day:0,proposal:offer.id})).rejects.toThrow()
+  await rpc(db,owner,'preferences',{name:'Ägare',preferences:{avoid:[],allergies:[],favorites:[]}})
   await rpc(db,owner,'vote',{start,day:0,proposal:offer.id})
   await rpc(db,owner,'preferences',{name:'Ägare',preferences:{avoid:['kyckling'],allergies:[],favorites:[]}})
   await expect(rpc(db,owner,'close',{start,confirmed:true})).rejects.toThrow(/uteslutningar/)
   await rpc(db,owner,'preferences',{name:'Ägare',preferences:{avoid:[],allergies:[],favorites:[]}})
   await rpc(db,owner,'close',{start,confirmed:true})
+  const shopping=await read<Snapshot>(db,owner,start)
+  expect(shopping.items.map(item=>item.name)).toEqual(expect.arrayContaining(['kycklingfilé','potatis']))
+  expect(shopping.items.some(item=>item.name==='vitpeppar')).toBe(false)
   await db.query('select public.mat_archive_plan($1)',[live.weekId])
   const archive=(await db.query<{plan:unknown}>('select plan from public.mat_plan_archive where week=$1',[live.weekId])).rows[0].plan
   expect(JSON.stringify(archive)).toContain('externalUnavailable')

@@ -1,12 +1,13 @@
 import { expect,test,type Page } from '@playwright/test'
 import { reserve } from '../supabase/functions/_shared/recipes.ts'
+import { scale } from '../supabase/functions/_shared/domain.ts'
 import { nextPlanningWeek } from '../supabase/functions/_shared/schedule.ts'
 
 const preview=process.env.MATVALET_PREVIEW_URL??'http://127.0.0.1:4174/matvalet/preview/'
 const internal=reserve.find(recipe=>recipe.name==='Korvstroganoff med ris')!
 const external={
   ...internal, name:'Kockens korv med ris',dishGroup:'korvstroganoff',
-  external:{slug:'syntetisk',expiresAt:'2099-01-01',source:{name:'Extern källa',url:'https://example.test/recept'},attribution:'ReceptAPI',allergens:[]},
+  external:{slug:'syntetisk',expiresAt:'2099-01-01',source:{name:'Extern källa',url:'https://example.test/recept'},attribution:'ReceptAPI',allergens:['vitpeppar'],seasonings:['vitpeppar']},
 }
 async function seedPhotoWeek(page:Page){
   const start=nextPlanningWeek()
@@ -51,7 +52,15 @@ for(const theme of ['light','dark'] as const) test(`extern och intern rätt dela
   const menu=page.locator('.meal-card')
   await expect(menu.locator('img')).toHaveAttribute('src','./food/IMG-041.webp')
   await menu.getByRole('button',{name:/Visa recept/}).click()
-  await expect(page.getByRole('dialog').locator('img')).toHaveAttribute('src','./food/IMG-041.webp')
+  const recipe=page.getByRole('dialog')
+  await expect(recipe.locator('img')).toHaveAttribute('src','./food/IMG-041.webp')
+  const seasoning=recipe.locator('.ingredients li').filter({hasText:'vitpeppar'})
+  await expect(seasoning).toHaveText('vitpepparIngen exakt mängd')
+  await recipe.getByRole('spinbutton',{name:'Portioner'}).fill('8')
+  const first=scale(external,8)[0]
+  await expect(recipe.locator('.ingredients li').first()).toContainText(new Intl.NumberFormat('sv-SE',{maximumFractionDigits:2}).format(first.amount)+' '+first.unit)
+  await expect(seasoning).toHaveText('vitpepparIngen exakt mängd')
+  await expect(recipe.getByRole('link',{name:/Data från ReceptAPI/})).toHaveAttribute('href','https://receptapi.se/')
   expect(outside).toEqual([])
 })
 
@@ -156,6 +165,7 @@ test('öppen inköpsexport rensas vid utgång offline och gammalt serversvar åt
   await open()
   const dialog=page.getByRole('dialog',{name:'Exportera till butik'})
   await expect(dialog.getByLabel('Lista att kopiera')).toHaveValue(/Rotselleri 300 g/)
+  await expect(dialog.getByLabel('Lista att kopiera')).not.toHaveValue(/vitpeppar/i)
   await dialog.getByRole('button',{name:'Kopiera produktnamn'}).click()
   await expect(page.locator('body')).toHaveAttribute('data-clipboard',/Rotselleri/)
   await context.setOffline(true)

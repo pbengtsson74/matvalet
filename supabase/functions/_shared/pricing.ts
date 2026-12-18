@@ -32,7 +32,7 @@ const catalogBase: Record<string,[Unit,number]> = {
   'palsternacka':['kg',34],'panko':['kg',105],'parmesan':['kg',235],'persilja':['kg',350],'pitabröd':['st',5],
   'pizzadeg':['kg',67],'polenta':['kg',66],'purjolök':['kg',49],'quinoa':['kg',87],'risnudlar':['kg',77],
   'risoni':['kg',63],'risottoris':['kg',66],'rotselleri':['kg',38],'russin':['kg',98],'räkor':['kg',180],
-  'röd currypasta':['kg',185],'röda linser':['kg',47],'rödbeta':['kg',24],'rödlök':['kg',29],'sallad':['kg',89],
+  'röd currypasta':['kg',185],'stekfläsk':['kg',130],'rårörda lingon':['l',130],'rökt lax':['kg',360],'röda linser':['kg',47],'rödbeta':['kg',24],'rödlök':['kg',29],'sallad':['kg',89],
   'salvia':['kg',435],'sardiner':['kg',142],'sejfilé':['kg',92],'selleri':['kg',48],'senap':['kg',74],
   'sesamfrön':['kg',123],'skinka':['kg',112],'smör':['kg',111],'sojasås':['l',83],'solrosfrön':['kg',65],
   'spiskummin':['kg',630],'ströbröd':['kg',47],'surdegsbröd':['kg',75],'svarta bönor':['kg',56],
@@ -46,8 +46,8 @@ export const priceAliases: Record<string,string> = {
   vitlöksklyfta:'vitlök', vitlöksklyftor:'vitlök', morötter:'morot', citroner:'citron',
   grädde:'matlagningsgrädde', yoghurt:'naturell yoghurt', solrosolja:'rapsolja',
 }
-const massByLitre: Record<string,number> = {'crème fraîche':1,ris:0.83,vetemjöl:0.60,couscous:0.80,curry:0.43,paprikapulver:0.52,oregano:0.16,salt:1.2}
-const massByPiece: Record<string,number> = {'gul lök':0.12,morot:0.09,potatis:0.10,broccoli:0.25}
+const massByLitre: Record<string,number> = {'crème fraîche':1,ris:0.83,vetemjöl:0.60,couscous:0.80,curry:0.43,paprikapulver:0.52,oregano:0.16,salt:1.2,smör:0.91}
+const massByPiece: Record<string,number> = {'gul lök':0.12,morot:0.09,potatis:0.10,broccoli:0.25,tomat:0.12,rödlök:0.10}
 const groups: Record<string,[number,number,number]> = {
   'Frukt och grönt':[39,25,8], 'Kött och chark':[130,110,24], 'Mejeri och ägg':[82,32,5],
   Bröd:[70,65,4], Skafferi:[55,48,7], Frysvaror:[70,70,12], 'Kryddor och smaksättning':[420,100,6],
