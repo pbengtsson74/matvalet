@@ -50,3 +50,29 @@ Typkontroll och lint passerade. **11 Vitest** verifierade bland annat recepturva
 4. Efter nytt uttryckligt GO, kontrollera att det finns en giltig Free-nyckel och att staging har 21 dagars retention, cache av samt 90+10 per UTC-dygn. Verifiera därefter integrationen stegvis med katalogen som reserv. Aktivering ingår inte i denna etapp.
 
 **Kvarstående stoppunkter:** verifierad driftpolicy för varje backupkopia och leverantörshanterad lagring, verifierad rensning som del av verklig återställningsprocedur före klientåtkomst, samt separat stagingkontroll och aktiveringsbeslut. Licensosäkerheten för export är dokumenterad och accepterad som projektets tolkning, utan leverantörens uttryckliga godkännande.
+
+## Normalisering och träffgrad i staging
+
+Kandidat `66aa258` accepterar entydiga enhetsnamn, decimalformat, antal
+som uttrycks i råtexten och förpackningsvikt när den uttryckligen anges per
+förpackning. Ingredienser angivna som portioner eller med oklara mängder
+underkänns fortfarande. Ett begränsat urval rena kryddor visas separat när
+källan saknar exakt mängd eller anger en nypa. De ingår i restriktionsnycklarna
+men skalas och exporteras inte. Ett fåtal granskade källtitlar knyts till
+befintliga rättgrupper med både leverantörens ID och förväntad titel.
+
+Samma riktade urval av 13 verkliga recept gav 0 godkända före och 3 efter
+(23 %). Urvalet innehöll flera rättfamiljer och valdes för att undersöka
+formatavvikelser. Det är ingen uppskattning av hela leverantörens katalog.
+Det autentiserade stagingprovet gav 3 godkända och 3 förstaval med
+kompatibla syntetiska inställningar på 6 API-anrop. Standardinställningarna
+gav 0 externa förstaval i detta prov. Inga veckoförslag sparades vid provet.
+
+179 Vitest- och 7 Playwright-tester passerade, liksom typkontroll och lint.
+Verifieringen täckte prioritering, portioner, receptvy, inköp, källhänvisning,
+restriktioner och retention. Produktions- och previewfilerna är identiska
+utanför staging i Pages-committen och sex publika kontrollsummor matchade.
+[Stagingprov](https://github.com/pbengtsson74/matvalet-db-backup/actions/runs/50294273895)
+
+**GO för fortsatt stagingtest. NO-GO för produktionsaktivering** eftersom ett
+användbart utbud med standardinställningarna ännu saknar verifiering.
