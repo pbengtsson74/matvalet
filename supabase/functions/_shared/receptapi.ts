@@ -1,6 +1,7 @@
-import { allergenReview, classifyRestrictions } from './catalog/catalog.ts'
-import { dishGroupOf, planningCatalog } from './catalog/planner.ts'
-import { canonical, rounded, units, type Ingredient, type Recipe } from './domain.ts'
+import { allergenReview, classifyRestrictions, strictTerm } from './catalog/catalog.ts'
+import { dishGroupOf, externalRecipeBlocked, planningCatalog } from './catalog/planner.ts'
+import { canonical, rounded, scale, units, type Ingredient, type Preferences, type Proposal, type Recipe, type Settings } from './domain.ts'
+import { allowsMeal, datedOffers, mealDate, type MealPlanLimits } from './catalog/meal-preferences.ts'
 import { hasInternalPrice, priceRecipe } from './pricing.ts'
 import { receptApiAttribution, receptApiHome } from './receptapi-source.ts'
 
@@ -48,6 +49,63 @@ const amountlessSeasonings: Record<string,string[]> = {
   vitpeppar:['vitpeppar'], 'salt och peppar':['salt','peppar','svartpeppar','vitpeppar'],
   oregano:['oregano'], timjan:['timjan'], dill:['dill'], persilja:['persilja'],
 }
+const everydaySearches = [
+  {q:'pannkakor',category:'Vegetariskt'}, {q:'omelett',category:'Vegetariskt'},
+  {q:'raggmunk',category:'Fläsk'}, {q:'korvstroganoff',category:'Fläsk'},
+  {q:'pannbiff',category:'Nöt'}, {q:'köttfärssås',category:'Nöt'},
+  {q:'citronkyckling',category:'Kyckling'}, {q:'kycklinggryta',category:'Kyckling'},
+  {q:'laxpasta med spenat',category:'Fisk'}, {q:'räkpasta',category:'Skaldjur'},
+]
+const categoriesByGroup = new Map(planningCatalog.map(({dishGroup,recipe})=>[dishGroup,recipe.category]))
+
+export type ReceptApiPlan = {
+  start:string
+  settings:Settings
+  preferences:Preferences[]
+  history:Set<string>
+  kept?:Proposal[]
+  limits?:MealPlanLimits
+}
+function planSearch(plan:ReceptApiPlan) {
+  const {start,settings,preferences,history,kept=[],limits} = plan
+  const restrictions=[...settings.exclude,...preferences.flatMap(p=>[...p.avoid,...p.allergies])]
+  const terms=restrictions.map(strictTerm).filter(Boolean)
+  const blockedGroups=new Set([...history,...kept.map(p=>dishGroupOf(p.recipe))])
+  const existing=limits?datedOffers(limits.start,kept):[]
+  const canOffer=(category:string)=>!terms.includes(canonical(category))&&settings.days.some(day=>{
+    if(!limits) return true
+    const meal={category,date:mealDate(limits.start,day)}
+    return allowsMeal(limits.preferences,meal,limits.finalized)&&allowsMeal(limits.preferences,meal,existing,true)
+  })
+  const pools=everydaySearches.filter(search=>canOffer(search.category))
+  // Rotate across calendar weeks without transmitting any household data.
+  const week=Math.floor(Date.parse(start)/604800000)
+  const ordered=pools.length?[...pools.slice(week%pools.length),...pools.slice(0,week%pools.length)]:[]
+  const often=(category:string)=>Number(limits?.preferences[category]==='often')
+  ordered.sort((a,b)=>often(b.category)-often(a.category))
+  const first=ordered[0]
+  const alternate=ordered.find(search=>search.category!==first?.category)??ordered[1]
+  const queries=[first,alternate].flatMap(search=>search?[search.q]:[])
+  return {
+    queries,
+    acceptListing:(group:string,title:string,minutes:unknown)=>{
+      const category=categoriesByGroup.get(group)
+      const name=canonical(title)
+      const words=name.split(/[^\p{L}\p{M}]+/u)
+      return !!category&&!blockedGroups.has(group)&&canOffer(category)
+        &&!(typeof minutes==='number'&&minutes>settings.minutes)
+        &&!terms.some(term=>words.some(word=>word.startsWith(term))||(term.includes(' ')&&name.includes(term)))
+    },
+    acceptRecipe:(recipe:Recipe)=>{
+      if(!recipe.dishGroup||blockedGroups.has(recipe.dishGroup)||!canOffer(recipe.category)
+        ||recipe.minutes>settings.minutes||externalRecipeBlocked(recipe,restrictions)) return false
+      if(settings.maxPerPortion==null) return true
+      const portions=Math.max(1,settings.dinner+settings.boxes)
+      return priceRecipe({...recipe,portions,ingredients:scale(recipe,portions)}).price<=settings.maxPerPortion
+    },
+  }
+}
+
 type Json = Record<string,unknown>
 const object=(value:unknown):Json => value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Json:{}
 const text=(value:unknown,max:number):value is string =>
@@ -184,27 +242,44 @@ export function receptApiClient(key:string,reserve:(pool:Pool)=>Promise<boolean>
     return body
   }
   return {
-    async recipes(days:number, random=Math.random,onGone:(slug:string)=>Promise<void>=async()=>{},cache?:RecipeCache) {
+    async recipes(days:number, random=Math.random,onGone:(slug:string)=>Promise<void>=async()=>{},cache?:RecipeCache,plan?:ReceptApiPlan) {
+      const search=plan?planSearch(plan):undefined
       const term=focusedSearches[Math.floor(random()*focusedSearches.length)]
-      const cached=await cache?.read(term)
+      // A filtered result cannot be shared with another household's criteria.
+      const cached=search?undefined:await cache?.read(term)
       if(cached?.length) return cached
-      const fallbackTerm=searches[Math.floor(random()*searches.length)]
+      const queries=search?.queries??[term,searches[Math.floor(random()*searches.length)]]
       const tried=new Set<string>()
       const recipes:Recipe[]=[]
+      const groups=new Set<string>()
       const expiresAt=new Date(Date.now()+days*86400000).toISOString()
-      // Two list pages and six distinct details at most. A failed detail call
-      // ends the search, except for 410 which must be handed to retention.
-      search: for(const query of [term,fallbackTerm]) {
-        const list=await get('recipes?'+new URLSearchParams({category:'huvudratt',q:query,limit:'35'}),'plan')
+      // Two list pages and six distinct details at most.
+      search: for(const query of queries) {
+        let list:Json
+        try {
+          list=await get('recipes?'+new URLSearchParams({category:'huvudratt',q:query,limit:'35'}),'plan')
+        } catch(error) {
+          if(!recipes.length||error instanceof ReceptApiError&&error.status===401) throw error
+          break
+        }
         if(!Array.isArray(list.data)) throw new ReceptApiError(502)
-        for(const row of list.data){
-          const {slug,title}=object(row)
-          if(typeof slug!=='string'||!slugPattern.test(slug)||typeof title!=='string'||!externalDishGroup(slug,title)||tried.has(slug)) continue
+        const candidates=list.data.flatMap((row:unknown)=>{
+          const {slug,title,total_minutes}=object(row)
+          if(typeof slug!=='string'||!slugPattern.test(slug)||typeof title!=='string') return []
+          const group=externalDishGroup(slug,title)
+          return group&&(!search||search.acceptListing(group,title,total_minutes))?[{slug,group}]:[]
+        })
+        const offset=search?Math.floor(random()*candidates.length):0
+        for(const {slug,group} of [...candidates.slice(offset),...candidates.slice(0,offset)]){
+          if(tried.has(slug)||groups.has(group)) continue
           tried.add(slug)
           try {
             const detail=await get('recipes/'+slug,'plan')
             const recipe=normalizeReceptApi(detail.data,slug,expiresAt)
-            if(recipe) recipes.push(recipe)
+            if(recipe?.dishGroup===group&&(!search||search.acceptRecipe(recipe))){
+              recipes.push(recipe)
+              groups.add(group)
+            }
           } catch(error) {
             if(error instanceof ReceptApiError&&error.status===410) await onGone(slug)
             else if(error instanceof ReceptApiError&&error.status===401) throw error
@@ -212,9 +287,9 @@ export function receptApiClient(key:string,reserve:(pool:Pool)=>Promise<boolean>
           }
           if(tried.size===6) break search
         }
-        if(recipes.length) break
+        if(!search&&recipes.length) break
       }
-      if(recipes.length) await cache?.write(term,recipes)
+      if(!search&&recipes.length) await cache?.write(term,recipes)
       return recipes
     },
     async removed(since:string) {

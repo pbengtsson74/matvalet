@@ -1,7 +1,7 @@
 import { expect,it,vi } from 'vitest'
 import { normalizeReceptApi,receptApiClient,receptApiRetention } from '../supabase/functions/_shared/receptapi.ts'
 import { receptApiAttribution } from '../supabase/functions/_shared/receptapi-source.ts'
-import { planRecipes } from '../supabase/functions/_shared/catalog/planner.ts'
+import { dishGroupOf, planRecipes } from '../supabase/functions/_shared/catalog/planner.ts'
 import { defaults } from '../supabase/functions/_shared/domain.ts'
 
 const slug='kycklingplat-med-rostad-potatis'
@@ -135,4 +135,60 @@ it('normaliserar tydliga enheter, antal och förpackningsvikt utan att tilldela 
   }
   expect(planRecipes({settings:{...defaults,exclude:['svartpeppar']},preferences:[],history:new Set(),favorites:new Set(),
     external:[normalized],slots:[{day:0,slot:0}],random:()=>0}).some(p=>p.recipe.external)).toBe(false)
+})
+
+it('filtrerar känd kategori, listtid, hushållets uteslutningar och historik innan detaljhämtning',async()=>{
+  const send=vi.fn<typeof fetch>(async url=>{
+    const address=new URL(String(url))
+    if(address.pathname.endsWith('/recipes')) return envelope([
+      {slug:'laxpasta-med-spenat-och-citron',title:'Laxpasta med spenat och citron',total_minutes:30},
+      {slug:'morfars-pannkakor',title:'Morfars pannkakor',total_minutes:45},
+      {slug:'raggmunk-med-flask',title:'Raggmunk med fläsk',total_minutes:30},
+      {slug:'citronkyckling',title:'Citronkyckling',total_minutes:35},
+      {...record,total_minutes:35},
+    ])
+    expect(address.pathname).toBe('/api/v1/recipes/'+slug)
+    return envelope(record)
+  })
+  const prefs=[{avoid:['raggmunk'],allergies:[],favorites:[]}]
+  const history=new Set(['citronkyckling'])
+  // Use the canonical group when the known title is resolved by the catalog.
+  const resolved=dishGroupOf({name:'Citronkyckling'})
+  if(resolved) history.add(resolved)
+  const settings={...defaults,options:2}
+  const client=receptApiClient('mock',async()=>true,send)
+  const plan={start:'2026-12-28',settings,preferences:prefs,history}
+  const batch=await client.recipes(21,()=>0,undefined,undefined,plan)
+  expect(batch.map(recipe=>recipe.external?.slug)).toEqual([slug])
+  const calls=send.mock.calls.map(([url])=>new URL(String(url)))
+  expect(calls.filter(url=>!url.pathname.endsWith('/recipes'))).toHaveLength(1)
+  expect(calls.filter(url=>url.pathname.endsWith('/recipes')).map(url=>url.searchParams.get('q')))
+    .not.toContain('laxpasta med spenat')
+  const result=planRecipes({...plan,external:batch,favorites:new Set(),slots:[{day:0,slot:0},{day:0,slot:1}],random:()=>0})
+  expect(result.map(item=>Boolean(item.recipe.external))).toEqual([true,false])
+  send.mockClear()
+  await client.recipes(21,()=>0,undefined,undefined,{...plan,start:'2027-01-04'})
+  expect(new URL(String(send.mock.calls[0][0])).searchParams.get('q')).not.toBe(calls[0].searchParams.get('q'))
+})
+
+it('avvisar ett normaliserat recept med dold soja även när listtiteln var godkänd',async()=>{
+  const send=vi.fn<typeof fetch>(async url=>new URL(String(url)).pathname.endsWith('/recipes')
+    ?envelope([record]):envelope({...record,allergens:['soja']}))
+  const client=receptApiClient('mock',async()=>true,send)
+  expect(await client.recipes(21,()=>0,undefined,undefined,{
+    start:'2027-01-04',settings:defaults,preferences:[],history:new Set(),
+  })).toEqual([])
+  expect(send.mock.calls.filter(([url])=>String(url).endsWith('/'+slug))).toHaveLength(1)
+})
+
+it('behåller redan godkända kandidater om den andra sökningen tillfälligt nekas',async()=>{
+  const send=vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(envelope([record]))
+    .mockResolvedValueOnce(envelope(record))
+    .mockResolvedValueOnce(new Response(null,{status:429}))
+  const recipes=await receptApiClient('mock',async()=>true,send).recipes(21,()=>0,undefined,undefined,{
+    start:'2027-01-04',settings:defaults,preferences:[],history:new Set(),
+  })
+  expect(recipes.map(recipe=>recipe.external?.slug)).toEqual([slug])
+  expect(send).toHaveBeenCalledTimes(3)
 })

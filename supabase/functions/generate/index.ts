@@ -8,7 +8,7 @@ import { createClient } from '@supabase/supabase-js'
 import { corsHeaders } from '@supabase/supabase-js/cors'
 import { fallback } from '../_shared/recipes.ts'
 import type { Claim } from '../_shared/claim.ts'
-import { receptApiCacheHours, receptApiClient, ReceptApiError, receptApiRetention } from '../_shared/receptapi.ts'
+import { receptApiCacheHours, receptApiClient, ReceptApiError, receptApiRetention, type ReceptApiPlan } from '../_shared/receptapi.ts'
 
 import { maintainReceptApi } from '../_shared/receptapi-maintenance.ts'
 
@@ -27,8 +27,8 @@ const cacheHours = receptApiCacheHours(Deno.env.get('RECEPTAPI_CACHE_HOURS'))
 const receptKey = Deno.env.get('RECEPTAPI_KEY') ?? ''
 const receptEnabled = !!retention && !!receptKey && Deno.env.get('RECEPTAPI_RETENTION_READY')==='true'
 const receptApi = receptApiClient(receptKey,async pool=>(await service.rpc('mat_receptapi_reserve',{pool})).data===true)
-async function externalRecipes(start:string) {
-  const end = Date.parse(start)+7*86400000-3600000
+async function externalRecipes(plan:ReceptApiPlan) {
+  const end = Date.parse(plan.start)+7*86400000-3600000
   if(!Number.isFinite(end)||end>Date.now()+retention*86400000||!receptEnabled||(await service.rpc('mat_receptapi_ready')).data!==true) return []
   try {
     const recipes=await receptApi.recipes(retention,Math.random,async slug=>{
@@ -37,7 +37,7 @@ async function externalRecipes(start:string) {
     },cacheHours?{
       read:async term=>(await service.rpc('mat_receptapi_cache_read',{term})).data,
       write:async(term,recipes)=>{await service.rpc('mat_receptapi_cache_write',{term,recipes,hours:cacheHours})},
-    }:undefined)
+    }:undefined,plan)
     return recipes.filter(recipe=>Date.parse(recipe.external?.expiresAt??'')>=end)
   } catch(error) {
     if(error instanceof ReceptApiError&&error.status===401) await service.rpc('mat_receptapi_cleanup',{purge_all:true})
@@ -66,7 +66,8 @@ async function publish(claim:Claim) {
         slots,kept:claim.catalogKept,limits:claim.mealLimits,external}).map(({recipe})=>({
         ...recipe,allergenKeys:classifyRestrictions(recipe).keys,
       }))
-      const external=await externalRecipes(claim.start)
+      const external=await externalRecipes({start:claim.start,settings:claim.settings,preferences:claim.prefs,
+        history,kept:claim.catalogKept,limits:claim.mealLimits})
       reservePlan=()=>plan()
       try { recipes=plan(external) }
       catch(error) { if(!external.length) throw error; recipes=reservePlan() }

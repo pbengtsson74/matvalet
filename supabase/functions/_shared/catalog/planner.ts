@@ -93,6 +93,14 @@ export class RecipeSelectionError extends Error {
   }
 }
 
+export function externalRecipeBlocked(recipe:Recipe,currentRestrictions:string[]) {
+    if(!recipe.external||!(Date.parse(recipe.external.expiresAt)>Date.now())) return true
+    const {text}=classifyRestrictions({...recipe,ingredients:recipe.ingredients??[]})
+    const words=text.split(/[^\p{L}\p{M}]+/u)
+    return currentRestrictions.map(strictTerm).some(term=>term&&(recipe.external?.allergens.includes(term)
+      ||words.some(word=>word.startsWith(term))||(term.includes(' ')&&text.includes(term))))
+  }
+
 type Slot = Pick<Proposal,'day'|'slot'>
 export function planRecipes({
   entries=planningCatalog,external=[],settings,preferences,history,favorites,slots,kept=[],replaced=[],limits,random=Math.random,
@@ -101,13 +109,7 @@ export function planRecipes({
   kept?:Proposal[];replaced?:Proposal[];limits?:MealPlanLimits;random?:()=>number
 }) {
   const currentRestrictions=[...settings.exclude,...preferences.flatMap(p=>[...p.avoid,...p.allergies])]
-  const externalBlocked=(recipe:Recipe)=> {
-    if(!recipe.external||Date.parse(recipe.external.expiresAt)<=Date.now()) return true
-    const {text}=classifyRestrictions({...recipe,ingredients:recipe.ingredients??[]})
-    const words=text.split(/[^\p{L}\p{M}]+/u)
-    return currentRestrictions.map(strictTerm).some(term=>term&&(recipe.external?.allergens.includes(term)
-      ||words.some(word=>word.startsWith(term))||(term.includes(' ')&&text.includes(term))))
-  }
+  const externalBlocked=(recipe:Recipe)=>externalRecipeBlocked(recipe,currentRestrictions)
   if(kept.some(({recipe})=>{
     if(recipe.externalUnavailable||recipe.external) return externalBlocked(recipe)
     const entry=entries.find(candidate=>candidate.id===recipe.catalogId&&candidate.version===recipe.catalogVersion)
